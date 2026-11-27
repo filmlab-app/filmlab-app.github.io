@@ -288,4 +288,12 @@ export const en = {
   'crop.free': "Free",
   'crop.original': "Original",
   'crop.reset': "Reset",
+  'export.manyTitle': "Save {n} photos",
+  'export.manyNote': "Chrome only allows one download per tap. Tap the button once for each photo — they land in the Download folder and appear in your gallery.",
+  'export.next': "Save next ({k} of {n})",
+  'export.save': "Save",
+  'export.saved': "Saved",
+  'export.shareAll': "Share all",
+  'export.allAtOnce': "All at once",
+  'export.allAtOnceNote': "\"All at once\" only works if automatic downloads are allowed: Chrome › Settings › Site settings › Automatic downloads › allow {site}.",
 }

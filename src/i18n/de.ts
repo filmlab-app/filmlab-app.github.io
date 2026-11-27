@@ -290,4 +290,12 @@ export const de: Record<keyof typeof en, string> = {
   'crop.free': "Frei",
   'crop.original': "Original",
   'crop.reset': "Zurücksetzen",
+  'export.manyTitle': "{n} Fotos sichern",
+  'export.manyNote': "Chrome erlaubt nur einen Download pro Tippen. Tippe für jedes Foto einmal auf den Button – sie landen im Ordner „Download“ und erscheinen in der Galerie.",
+  'export.next': "Nächstes sichern ({k} von {n})",
+  'export.save': "Sichern",
+  'export.saved': "Gesichert",
+  'export.shareAll': "Alle teilen",
+  'export.allAtOnce': "Alle auf einmal",
+  'export.allAtOnceNote': "„Alle auf einmal“ klappt nur, wenn automatische Downloads erlaubt sind: Chrome › Einstellungen › Website-Einstellungen › Automatische Downloads › {site} erlauben.",
 }

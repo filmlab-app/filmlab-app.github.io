@@ -3,7 +3,7 @@
  * Android's gallery shows) and "share" (Android share sheet).
  */
 
-import { h, toast } from '../ui/dom.ts'
+import { h, toast, openSheet } from '../ui/dom.ts'
 import { t } from '../i18n/index.ts'
 import { log } from '../ui/debug-log.ts'
 
@@ -66,4 +66,73 @@ export async function exportJson(fileName: string, json: string): Promise<void> 
   document.body.append(a); a.click(); a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 30_000)
   toast(t('export.savedFile', { name: fileName }), 'info', 6000)
+}
+
+/** Start ONE download right now. Must run inside a tap handler (no await before it). */
+function downloadNow(file: File): void {
+  const url = URL.createObjectURL(file)
+  const a = h('a', { href: url, download: file.name })
+  document.body.append(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+/**
+ * Save several files.
+ *
+ * Why not just download them all in a loop? Chrome only allows ONE automatic
+ * download per tap. Every further one is blocked unless the site has the
+ * "automatic downloads" permission — and in an installed app Chrome often
+ * never even asks. So this sheet gives one button per tap: each tap is a
+ * fresh "user gesture", and Chrome lets that download through.
+ *
+ * @param onSaved called with the indexes of files that were really started
+ */
+export function saveManySheet(files: File[], onSaved: (indexes: number[]) => void): void {
+  const done = new Set<number>()
+  const sheet = openSheet(t('export.manyTitle', { n: files.length }), () => {
+    if (done.size) onSaved([...done])
+  })
+  const nextBtn = h('button', { class: 'btn' })
+  const list = h('div', { class: 'opt-list' })
+
+  function save(i: number) {
+    // Synchronous on purpose — see above.
+    downloadNow(files[i])
+    done.add(i)
+    log(`Download started: ${files[i].name} (${done.size}/${files.length})`)
+    draw()
+  }
+
+  function draw() {
+    const next = files.findIndex((_, i) => !done.has(i))
+    nextBtn.hidden = next < 0
+    nextBtn.textContent = t('export.next', { k: done.size + 1, n: files.length })
+    nextBtn.onclick = () => { if (next >= 0) save(next) }
+    list.replaceChildren(...files.map((f, i) => h('button', {
+      class: `opt${done.has(i) ? ' on' : ''}`,
+      onclick: () => save(i),
+    }, h('span', null, f.name), h('span', { class: 'label' }, done.has(i) ? t('export.saved') : t('export.save')))))
+    if (next < 0) toast(t('export.savedMany', { n: files.length }))
+  }
+
+  const allBtn = h('button', { class: 'btn ghost small', onclick: () => {
+    // Works only if "automatic downloads" is allowed for this site (see note).
+    files.forEach((f, i) => { if (!done.has(i)) { downloadNow(f); done.add(i) } })
+    log(`Download all: ${files.length} started at once`)
+    draw()
+  } }, t('export.allAtOnce'))
+  const shareBtn = h('button', { class: 'btn ghost small', onclick: async () => {
+    if (await shareFiles(files)) { files.forEach((_, i) => done.add(i)); sheet.close() }
+  } }, t('export.shareAll'))
+
+  sheet.body.append(
+    h('p', { class: 'sheet-note' }, t('export.manyNote')),
+    nextBtn,
+    list,
+    h('div', { class: 'row wrap' }, shareBtn, allBtn),
+    h('p', { class: 'sheet-note' }, t('export.allAtOnceNote', { site: location.host })),
+  )
+  draw()
 }

@@ -28,7 +28,7 @@ import { navigate, type View } from '../app/shell.ts'
 import { filmSimName } from '../recipes/recipe.ts'
 import { pickRecipe } from '../app/recipe-picker.ts'
 import { runBatch } from '../app/batch-ui.ts'
-import { saveFiles, shareFiles } from '../library/export.ts'
+import { saveFiles, saveManySheet, shareFiles } from '../library/export.ts'
 import { cameraService } from '../camera/camera-service.ts'
 import { storageEstimate } from '../storage/opfs.ts'
 import { pushBack } from '../ui/back-stack.ts'
@@ -192,7 +192,10 @@ export const libraryView: View = root => {
     const skipped = selected.size - files.length
     if (skipped) toast(t('lib.exportSkipped', { n: skipped }))
     if (!files.length) return
-    if (mode === 'save') { await saveFiles(files); await markExported(ids) }
+    if (mode === 'save') {
+      if (files.length === 1) { await saveFiles(files); await markExported(ids) }
+      else saveManySheet(files, idx => void markExported(idx.map(i => ids[i])))
+    }
     else if (await shareFiles(files)) await markExported(ids)
   }
 
