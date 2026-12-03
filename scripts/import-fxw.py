@@ -63,7 +63,7 @@ def settings_block(t):
     first = lines[start]
     if not first.lower().startswith('film simulation:'):
         kv['sim'] = first
-    for l in lines[start:start + 25]:
+    for l in lines[start:start + 45]:
         if not l:
             continue
         m = re.match(r'^([A-Za-z][A-Za-z .-]+?):\s*(.*)$', l)
@@ -74,8 +74,7 @@ def settings_block(t):
         k = KEYS.get(m.group(1).strip().lower())
         if k and k not in kv:
             kv[k] = m.group(2).strip()
-        elif not k and len(kv) > 6:
-            break
+        # unknown keys (e.g. "Image Quality: Normal") are skipped, not a reason to stop
     return kv
 
 def parse_wb(v):
@@ -87,6 +86,11 @@ def parse_wb(v):
         rest = v[m.end():]
     else:
         name = re.split(r',', v, maxsplit=1)[0].strip().lower()
+        num_in_paren = re.search(r'fluorescent.*\((\d)\)', name)
+        if num_in_paren:
+            name = 'fluorescent ' + num_in_paren.group(1)
+        name = re.sub(r'\s*\(.*\)\s*$', '', name).strip()  # drop explanations in brackets
+        name = {'awb': 'auto', 'cloudy/shade': 'shade', 'cloudy': 'shade'}.get(name, name)
         if name not in WB:
             raise ValueError(f'wb {v!r}')
         mode = WB[name]
@@ -114,10 +118,22 @@ def for_v(v):
     if m:
         return m.group(1)
     v = re.sub(r'(?i)\s+or\s+n/a$', '', v)
+    v = re.sub(r'(?i)^off\s*/\s*n/?a$', 'Off', v)
     return v
+
+REQUIRED = ('wb', 'hl', 'sh', 'grain', 'cc', 'nr', 'sharp')
 
 def build(kv):
     kv = {k: for_v(v) for k, v in kv.items()}
+    # Never fill important settings with defaults: if the page didn't state
+    # them, the block was probably read incompletely -> reject the recipe.
+    tones_by_camera = bool(re.search(r'(?i)dr-p|d-range priority', (kv.get('dr') or '') + (kv.get('drp') or '')))
+    is_mono = bool(re.search(r'(?i)acros|monochrome|sepia', kv.get('sim', '')))
+    # B&W recipes often state no white balance (it barely matters): Auto is fine there
+    need = [k for k in REQUIRED if not (tones_by_camera and k in ('hl', 'sh')) and not (is_mono and k == 'wb')]
+    missing = [k for k in need if not kv.get(k)]
+    if missing:
+        raise ValueError(f'missing {missing}')
     # 'DR-P Strong' / 'D-Range Priority (DR-P) Auto' written in the Dynamic Range line
     m = re.search(r'(?i)(?:dr-p|d-range priority)\D*?(auto|weak|strong)', kv.get('dr') or '')
     if m:
@@ -135,7 +151,8 @@ def build(kv):
     drp = kv.get('drp')
     rec['dRangePriority'] = 'off'
     if drp and drp.strip().lower() not in ('off', 'n/a'):
-        d = drp.strip().lower()
+        md = re.search(r'(?i)\b(auto|weak|strong)\b', drp)
+        d = md.group(1).lower() if md else drp.strip().lower()
         if d not in ('auto', 'weak', 'strong'):
             raise ValueError(f'drp {drp!r}')
         rec['dRangePriority'] = d
@@ -166,11 +183,15 @@ def build(kv):
 
     mode, temp, rs, bs = parse_wb(kv.get('wb') or 'Auto')
     rec['whiteBalance'], rec['wbShiftR'], rec['wbShiftB'] = mode, rs, bs
+    if temp is not None and temp % 10:
+        raise ValueError(f'temp {temp} not in 10 K steps')
     rec['wbColorTemp'] = temp or 5500
 
     tones = rec['dRangePriority'] != 'off'
     rec['highlight'] = 0 if tones and kv.get('hl', 'N/A').upper() in ('N/A', '') else half(num(kv.get('hl', '0')), -2, 4)
     rec['shadow'] = 0 if tones and kv.get('sh', 'N/A').upper() in ('N/A', '') else half(num(kv.get('sh', '0')), -2, 4)
+    if not mono and not kv.get('color'):
+        raise ValueError('missing color')
     c = kv.get('color', 'N/A' if mono else '0')
     rec['color'] = 0 if (mono or c.upper() == 'N/A') else int(num(c))
     if not -4 <= rec['color'] <= 4:

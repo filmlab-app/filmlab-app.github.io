@@ -23,6 +23,16 @@ export function pickRecipe(opts: { allowAsShot?: boolean } = {}): Promise<Recipe
     const s = openSheet(t('pick.title'), () => resolve(result))
     const choose = (c: RecipeChoice) => { result = c; s.close() }
     const list = h('div', { class: 'opt-list' })
+    // Search: hide rows whose name / summary don't contain all typed words
+    const search = h('input', { class: 'text-input search', type: 'search', placeholder: t('pick.search'), 'aria-label': t('pick.search') }) as HTMLInputElement
+    const norm = (x: string) => x.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    search.addEventListener('input', () => {
+      const words = norm(search.value).split(/\s+/).filter(Boolean)
+      for (const row of Array.from(list.children) as HTMLElement[]) {
+        row.hidden = !words.every(w => norm(row.textContent ?? '').includes(w))
+      }
+    })
+    s.body.append(search)
     if (opts.allowAsShot !== false) {
       list.append(h('button', { class: 'opt', onclick: () => choose({ kind: 'asShot' }) },
         h('span', null, t('ed.asShot')), h('span', { class: 'label' }, t('pick.reset'))))

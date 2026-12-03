@@ -330,4 +330,5 @@ export const en = {
   'vibe.portrait': "portrait",
   'vibe.slide': "slide film",
   'vibe.summer': "summer",
+  'pick.search': "Search recipes",
 }

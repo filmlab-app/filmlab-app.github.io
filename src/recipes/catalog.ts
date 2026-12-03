@@ -13,7 +13,7 @@
 
 import { BUNDLED } from './bundled.ts'
 import fxw from './fxw.json'
-import type { Recipe } from './recipe.ts'
+import { registerKelvin, type Recipe } from './recipe.ts'
 import type { Dict } from '../i18n/index.ts'
 
 /** The "vibes" you can search/filter by */
@@ -74,3 +74,6 @@ const byKey = new Map(CATALOG.map(c => [c.key, c]))
 export function catalogEntry(key: string): CatalogRecipe | undefined {
   return byKey.get(key)
 }
+
+// Make sure the editor offers every color temperature a catalog recipe uses
+registerKelvin(CATALOG.map(c => c.recipe.wbColorTemp))

@@ -77,9 +77,9 @@ export const recipeView: View = (root, [id]) => {
         ? h('p', { class: 'muted small' }, t('disc.from'), ' ', h('a', { class: 'link', href: entry.url!, target: '_blank', rel: 'noopener' }, 'Fuji X Weekly ↗'),
           entry.sensor === 'IV' ? h('span', null, ' · ', t('disc.sensorIV')) : '')
         : '',
-      entry.tips?.ev ? h('p', { class: 'muted small' }, t('disc.tipEv', { v: entry.tips.ev })) : '',
-      entry.tips?.iso ? h('p', { class: 'muted small' }, t('disc.tipIso', { v: entry.tips.iso })) : '',
-      entry.tips?.mono ? h('p', { class: 'muted small' }, t('disc.tipMono', { v: entry.tips.mono })) : '',
+      entry.tips?.ev ? h('p', { class: 'muted small' }, t('disc.tipEv', { v: tipText(entry.tips.ev) })) : '',
+      entry.tips?.iso ? h('p', { class: 'muted small' }, t('disc.tipIso', { v: tipText(entry.tips.iso) })) : '',
+      entry.tips?.mono ? h('p', { class: 'muted small' }, t('disc.tipMono', { v: tipText(entry.tips.mono) })) : '',
     ) : ''
 
     drawRecipeForm(form, rec.recipe, bundled ? undefined : (next: Recipe) => {
@@ -135,6 +135,13 @@ export const recipeView: View = (root, [id]) => {
     disposed = true
     if (untouched.has(id)) { untouched.delete(id); void deleteRecipe(id) }
   }
+}
+
+/** The tips are quoted from the original (English); translate the few common words. */
+function tipText(v: string): string {
+  if (getLang() !== 'de') return v
+  return v.replace(/\(typically\)/gi, '(meist)').replace(/\bup to\b/gi, 'bis').replace(/\bto\b/gi, 'bis')
+    .replace(/\bor\b/gi, 'oder').replace(/\bwarm\b/gi, 'warm').replace(/\bcool\b/gi, 'kühl')
 }
 
 /** Sheet with a photo grid: choose photos, then the camera develops them. */

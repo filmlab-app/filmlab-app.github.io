@@ -64,6 +64,12 @@ export const DEFAULT_RECIPE: Readonly<Recipe> = Object.freeze({
 
 export type FieldKey = keyof Recipe
 
+/** Extra color temperatures offered in the editor (registered by the catalog). */
+const extraKelvin = new Set<number>()
+export function registerKelvin(values: number[]): void {
+  for (const v of values) if (v >= 2500 && v <= 10000) extraKelvin.add(v)
+}
+
 // ===========================================================================
 // What the X-T30 III supports
 // ---------------------------------------------------------------------------
@@ -183,7 +189,8 @@ export const FIELDS: FieldDef[] = [
   },
   {
     key: 'wbColorTemp', label: 'f.colorTemp', numeric: true,
-    options: () => num(range(2500, 10000, 100), v => `${v} K`),
+    // 100 K steps, plus the exact values used by catalog recipes (e.g. 5250 K)
+    options: () => num([...new Set([...range(2500, 10000, 100), ...extraKelvin])].sort((x, y) => x - y), v => `${v} K`),
     format: r => `${r.wbColorTemp} K`,
     visible: r => r.whiteBalance === WBMode.ColorTemp,
   },
