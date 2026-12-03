@@ -20,6 +20,12 @@ import { renderRecipeCard } from '../recipes/card.ts'
 import { listPhotos, outputFile, thumbUrl, type Photo } from '../library/photos.ts'
 import { shareOrSave, exportJson } from '../library/export.ts'
 
+/**
+ * Recipes created with "+" that haven't been touched yet. If you leave such a
+ * recipe without changing anything, it is deleted again (no empty clutter).
+ */
+const untouched = new Set<string>()
+
 export const recipeView: View = (root, [id]) => {
   let disposed = false
   const page = h('div', { class: 'recipe-page' })
@@ -29,6 +35,7 @@ export const recipeView: View = (root, [id]) => {
     // "new" → create an empty recipe and continue on its own page
     if (id === 'new') {
       const rec = await createRecipe(t('rec.newName'), DEFAULT_RECIPE, 'mine')
+      untouched.add(rec.id)
       navigate(`recipe/${rec.id}`, true)
       return
     }
@@ -43,13 +50,14 @@ export const recipeView: View = (root, [id]) => {
     const note = bundled ? BUNDLED.find(b => 'b:' + b.key === rec.id)?.note[getLang()] : null
     const summary = h('div', { class: 'label rec-summary' }, summarize(rec.recipe))
     const form = h('div')
-    const save = debounce((r: SavedRecipe) => void updateRecipe(r), 400)
+    const save = debounce((r: SavedRecipe) => { untouched.delete(r.id); void updateRecipe(r) }, 400)
 
     const nameInput = h('input', { class: 'name-input', value: rec.name, maxlength: 60, readonly: bundled, 'aria-label': t('rec.name') }) as HTMLInputElement
     nameInput.addEventListener('change', () => {
       const v = nameInput.value.trim()
       if (!v) { nameInput.value = rec.name; return }
       rec = { ...rec, name: v }
+      untouched.delete(rec.id)
       void updateRecipe(rec)
     })
 
@@ -63,7 +71,7 @@ export const recipeView: View = (root, [id]) => {
     })
 
     const action = (icon: string, label: string, fn: () => void, danger = false) =>
-      h('button', { class: `opt${danger ? ' danger' : ''}`, onclick: fn }, h('span', { class: 'row' }, h('span', { html: icon }), label))
+      h('button', { class: `opt${danger ? ' danger' : ''}`, onclick: () => { if (!danger) untouched.delete(rec.id); fn() } }, h('span', { class: 'row' }, h('span', { html: icon }), label))
 
     page.replaceChildren(
       h('div', { class: 'ed-top' },
@@ -104,7 +112,10 @@ export const recipeView: View = (root, [id]) => {
     )
   }
 
-  return () => { disposed = true }
+  return () => {
+    disposed = true
+    if (untouched.has(id)) { untouched.delete(id); void deleteRecipe(id) }
+  }
 }
 
 /** Sheet with a photo grid: choose photos, then the camera develops them. */

@@ -16,7 +16,7 @@ import { icons } from '../ui/icons.ts'
 import { t } from '../i18n/index.ts'
 import { FIELDS, summarize } from '../recipes/recipe.ts'
 import {
-  deletePhoto, exportName, getPhoto, markExported, previewBlob, outputFile, thumbUrl, updatePhoto, type Photo,
+  deletePhoto, isEdited, exportName, getPhoto, markExported, previewBlob, outputFile, thumbUrl, updatePhoto, type Photo,
 } from '../library/photos.ts'
 import { formatBytes } from '../ui/dom.ts'
 import { saveFiles, shareFiles } from '../library/export.ts'
@@ -134,7 +134,7 @@ export function openViewer(list: Photo[], startIndex: number, opts: ViewerOption
         h('dt', { class: 'label' }, 'RAW'), h('dd', null, p.rafDeleted ? t('view.rawDeleted') : formatBytes(p.fileSize)),
         h('dt', { class: 'label' }, 'JPEG'), h('dd', null, p.resultSize ? formatBytes(p.resultSize) : '—'),
       ),
-      h('div', { class: 'label vinfo-sub' }, p.recipe ? t('view.recipe') : t('ed.asShot')),
+      h('div', { class: 'label vinfo-sub' }, isEdited(p) ? t('view.recipe') : t('ed.asShot')),
       h('dl', { class: 'vinfo-grid' },
         ...FIELDS.filter(f => !f.visible || f.visible(r)).flatMap(f => [
           h('dt', { class: 'label' }, t(f.label)), h('dd', null, f.format(r)),
@@ -316,7 +316,11 @@ export function openViewer(list: Photo[], startIndex: number, opts: ViewerOption
   function teardown() {
     if (closed) return
     closed = true
-    for (const u of ownedUrls) URL.revokeObjectURL(u)
+    drawToken++ // stop a draw() that is still running
+    // Free the big image URLs a moment later: an image may still be loading
+    // from one of them right now (revoking it mid-load causes a load error).
+    const urls = [...ownedUrls]
+    setTimeout(() => urls.forEach(u => URL.revokeObjectURL(u)), 3000)
     document.body.classList.remove('viewer-open')
     root.remove()
     opts.onClose?.(index)

@@ -6,7 +6,7 @@
  * a thousand photos that takes well under a millisecond.
  */
 
-import { photoDate, type Photo } from './photos.ts'
+import { isEdited, photoDate, type Photo } from './photos.ts'
 import { filmSimName } from '../recipes/recipe.ts'
 import { getLang } from '../i18n/index.ts'
 
@@ -41,8 +41,8 @@ export function activeFilterCount(q: LibraryQuery): number {
 
 export function applyQuery(photos: Photo[], q: LibraryQuery): Photo[] {
   const out = photos.filter(p => {
-    if (q.quick === 'edited' && !p.recipe) return false
-    if (q.quick === 'unedited' && p.recipe) return false
+    if (q.quick === 'edited' && !isEdited(p)) return false
+    if (q.quick === 'unedited' && isEdited(p)) return false
     if (q.quick === 'favorites' && !p.favorite) return false
     if (q.filmSim !== null && currentFilmSim(p) !== q.filmSim) return false
     if (q.album !== null && !p.albums.includes(q.album)) return false

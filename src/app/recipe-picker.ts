@@ -7,7 +7,7 @@
 
 import { h, openSheet } from '../ui/dom.ts'
 import { t } from '../i18n/index.ts'
-import { listPhotos } from '../library/photos.ts'
+import { isEdited, listPhotos } from '../library/photos.ts'
 import { summarize, type Recipe } from '../recipes/recipe.ts'
 
 export type RecipeChoice = { kind: 'asShot' } | { kind: 'recipe'; recipe: Recipe; name: string }
@@ -35,7 +35,7 @@ export function pickRecipe(opts: { allowAsShot?: boolean } = {}): Promise<Recipe
       // Recipes of edited photos, each distinct look only once
       const seen = new Set(items.map(i => summarizeKey(i.recipe)))
       for (const p of await listPhotos()) {
-        if (!p.recipe) continue
+        if (!p.recipe || !isEdited(p)) continue // only real edits, not "as shot" renders
         const key = summarizeKey(p.recipe)
         if (seen.has(key)) continue
         seen.add(key)

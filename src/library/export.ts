@@ -91,6 +91,7 @@ function downloadNow(file: File): void {
  */
 export function saveManySheet(files: File[], onSaved: (indexes: number[]) => void): void {
   const done = new Set<number>()
+  let toasted = false
   const sheet = openSheet(t('export.manyTitle', { n: files.length }), () => {
     if (done.size) onSaved([...done])
   })
@@ -114,7 +115,7 @@ export function saveManySheet(files: File[], onSaved: (indexes: number[]) => voi
       class: `opt${done.has(i) ? ' on' : ''}`,
       onclick: () => save(i),
     }, h('span', null, f.name), h('span', { class: 'label' }, done.has(i) ? t('export.saved') : t('export.save')))))
-    if (next < 0) toast(t('export.savedMany', { n: files.length }))
+    if (next < 0 && !toasted) { toasted = true; toast(t('export.savedMany', { n: files.length })) }
   }
 
   const allBtn = h('button', { class: 'btn ghost small', onclick: () => {

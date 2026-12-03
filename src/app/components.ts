@@ -6,7 +6,7 @@ import { h } from '../ui/dom.ts'
 import { icons } from '../ui/icons.ts'
 import { t, getLang, setLang, type Dict } from '../i18n/index.ts'
 import { cameraService, type CameraStatus } from '../camera/camera-service.ts'
-import { importFiles, thumbUrl, type Photo } from '../library/photos.ts'
+import { importFiles, isEdited, thumbUrl, type Photo } from '../library/photos.ts'
 import { toast } from '../ui/dom.ts'
 import { navigate } from './shell.ts'
 import { getTheme, setTheme, type ThemeChoice } from './theme.ts'
@@ -75,7 +75,7 @@ export function thumb(p: Photo, onClick?: () => void): HTMLElement {
   void thumbUrl(p).then(url => { if (url) img.src = url })
   return h('button', { class: 'thumb', onclick: onClick, 'aria-label': p.fileName },
     img,
-    p.recipe ? h('span', { class: 'badge label' }, t('lib.edited')) : null,
+    isEdited(p) ? h('span', { class: 'badge label' }, t('lib.edited')) : null,
   )
 }
 

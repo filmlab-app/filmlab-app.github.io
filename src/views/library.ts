@@ -15,7 +15,7 @@ import { t, type Dict } from '../i18n/index.ts'
 import { header, importButton } from '../app/components.ts'
 import {
   listPhotos, onPhotosChanged, thumbUrl, deletePhotos, outputFile, exportName, markExported,
-  libraryUsage, deleteOriginals, type Photo,
+  libraryUsage, deleteOriginals, isEdited, type Photo,
 } from '../library/photos.ts'
 import { listAlbums, onAlbumsChanged, createAlbum, renameAlbum, deleteAlbum, addToAlbum, removeFromAlbum, type Album } from '../library/albums.ts'
 import {
@@ -91,7 +91,7 @@ export const libraryView: View = root => {
     const isSel = selected.has(p.id)
     const el = h('button', { class: `cell${isSel ? ' selected' : ''}`, 'aria-label': p.fileName, 'aria-pressed': selecting ? String(isSel) : undefined },
       img,
-      p.recipe ? h('span', { class: 'cell-badge label' }, filmSimName(currentFilmSim(p))) : null,
+      isEdited(p) ? h('span', { class: 'cell-badge label' }, filmSimName(currentFilmSim(p))) : null,
       p.favorite ? h('span', { class: 'cell-heart', html: icons.heartFilled }) : null,
       selecting ? h('span', { class: 'cell-check', html: isSel ? icons.check : '' }) : null,
     )

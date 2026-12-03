@@ -38,7 +38,9 @@ function queuedBack(): Promise<void> {
   queue = queue.then(() => new Promise<void>(resolve => {
     ownBacks++
     // Safety net: if the browser never reports the back (very rare), go on anyway.
-    const timer = setTimeout(() => { ownBacks = Math.max(0, ownBacks - 1); onOwnBack = null; resolve() }, 500)
+    // Generous on purpose: on a busy phone popstate can take a while, and a
+    // late popstate after the timer would close the overlay BELOW ours.
+    const timer = setTimeout(() => { ownBacks = Math.max(0, ownBacks - 1); onOwnBack = null; resolve() }, 2000)
     onOwnBack = () => { clearTimeout(timer); onOwnBack = null; resolve() }
     history.back()
   }))

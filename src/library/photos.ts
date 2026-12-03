@@ -13,7 +13,7 @@
 import { dbDelete, dbGet, dbGetAll, dbPut } from '../storage/db.ts'
 import { deleteFile, readFile, requestPersistence, writeFile } from '../storage/opfs.ts'
 import { parseJpegExif, type ExifData } from '../raw/raf.ts'
-import { recipeFromExif, type Recipe } from '../recipes/recipe.ts'
+import { recipeFromExif, recipesEqual, type Recipe } from '../recipes/recipe.ts'
 import { log } from '../ui/debug-log.ts'
 
 export interface Photo {
@@ -60,6 +60,14 @@ export interface Photo {
 }
 
 export interface Crop { x: number; y: number; w: number; h: number }
+
+/**
+ * "Edited" = the settings differ from how the photo was shot. A photo that was
+ * only developed "as shot" (e.g. opened in the editor) is NOT edited.
+ */
+export function isEdited(p: Photo): boolean {
+  return !!p.recipe && !recipesEqual(p.recipe, p.asShot)
+}
 
 /** Identifies "this render with this crop" — changes whenever either changes. */
 export function outputKey(p: Photo): string {

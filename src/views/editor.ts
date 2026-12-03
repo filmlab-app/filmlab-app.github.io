@@ -100,7 +100,7 @@ export const editorView: View = (root, [photoId]) => {
     if (!photo) { toast(t('ed.notFound'), 'error'); navigate('library', true); return }
     title.replaceChildren(h('div', { class: 'label' }, photo.fileName), h('div', { class: 'ed-date' }, formatDate(photo.dateTaken)))
 
-    recipe = { ...(photo.recipe ?? photo.asShot) }
+    recipe = clampDR({ ...(photo.recipe ?? photo.asShot) }, photo.maxDR)
     const pv = await previewBlob(photo)
     if (pv) originalUrl = URL.createObjectURL(pv)
     if (photo.resultSize) {
@@ -160,12 +160,17 @@ export const editorView: View = (root, [photoId]) => {
       const secs = ((performance.now() - t0) / 1000).toFixed(1)
       log(`Rendered ${p.fileName} in ${secs} s (${(jpeg.length / 1024 / 1024).toFixed(1)} MB)`, 'ok')
       const maxDR = cameraService.shotDynamicRange ?? p.maxDR
+      // The camera service develops with at most the DR the RAW was shot with;
+      // store and show what was REALLY used, not e.g. a DR400 the RAW can't do.
+      const used = clampDR(snapshot, maxDR)
       // Use the LATEST record (the crop may have been changed while the camera worked)
-      photo = await saveResult({ ...((await getPhoto(p.id)) ?? p), maxDR }, jpeg, snapshot)
+      photo = await saveResult({ ...((await getPhoto(p.id)) ?? p), maxDR }, jpeg, used)
       if (disposed) return
       if (resultUrl) URL.revokeObjectURL(resultUrl)
       resultUrl = URL.createObjectURL(new Blob([jpeg as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' }))
-      rendered = snapshot
+      rendered = used
+      // Same correction for the tiles, unless the user changed settings meanwhile
+      if (recipesEqual(recipe, snapshot)) recipe = { ...used }
       lastRenderSecs = secs
       showOriginal = false
       showImage()
@@ -432,6 +437,12 @@ export const editorView: View = (root, [photoId]) => {
     if (originalUrl) URL.revokeObjectURL(originalUrl)
     if (resultUrl) URL.revokeObjectURL(resultUrl)
   }
+}
+
+/** Lower a recipe's dynamic range to what the RAW allows (maxDR), if known. */
+function clampDR(r: Recipe, maxDR: number | undefined): Recipe {
+  if (!maxDR || typeof r.dynamicRange !== 'number' || r.dynamicRange <= maxDR) return r
+  return { ...r, dynamicRange: maxDR as 100 | 200 | 400 }
 }
 
 /** "2026-10-19T10:01:21" → localized "19.10.2026, 10:01" */
