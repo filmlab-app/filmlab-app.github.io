@@ -12,7 +12,8 @@ import { DEFAULT_RECIPE, summarize, recipesEqual, type Recipe } from '../recipes
 import {
   getRecipe, createRecipe, updateRecipe, duplicateRecipe, deleteRecipe, recipeThumbUrl, recipesToJson, listRecipes, type SavedRecipe,
 } from '../recipes/store.ts'
-import { BUNDLED } from '../recipes/bundled.ts'
+import { CATALOG, catalogEntry, vibeLabel } from '../recipes/catalog.ts'
+import { previewUrl } from '../recipes/previews.ts'
 import { drawRecipeForm } from '../app/recipe-form.ts'
 import { runBatch } from '../app/batch-ui.ts'
 import { loadRecipeOntoCamera } from './slots.ts'
@@ -47,7 +48,8 @@ export const recipeView: View = (root, [id]) => {
 
   function draw(rec: SavedRecipe) {
     const bundled = rec.id.startsWith('b:')
-    const note = bundled ? BUNDLED.find(b => 'b:' + b.key === rec.id)?.note[getLang()] : null
+    const entry = bundled ? catalogEntry(rec.id.slice(2)) : undefined
+    const note = entry?.note?.[getLang()] ?? null
     const summary = h('div', { class: 'label rec-summary' }, summarize(rec.recipe))
     const form = h('div')
     const save = debounce((r: SavedRecipe) => { untouched.delete(r.id); void updateRecipe(r) }, 400)
@@ -61,8 +63,24 @@ export const recipeView: View = (root, [id]) => {
       void updateRecipe(rec)
     })
 
+    // Picture: camera-made sample image, else the recipe's own thumbnail
     const thumb = h('div', { class: 'rec-hero', hidden: true })
-    if (!bundled) void recipeThumbUrl(rec).then(url => { if (url) { thumb.hidden = false; thumb.append(h('img', { src: url, alt: '' })) } })
+    void (async () => {
+      const url = (await previewUrl(rec.id)) ?? (bundled ? null : await recipeThumbUrl(rec))
+      if (url) { thumb.hidden = false; thumb.append(h('img', { src: url, alt: '' })) }
+    })()
+
+    // Where the recipe comes from + shooting tips that aren't camera settings
+    const info = entry ? h('div', { class: 'rec-info' },
+      entry.vibes.length ? h('div', { class: 'rec-vibes' }, entry.vibes.map(v => t(vibeLabel(v))).join(' · ')) : '',
+      entry.source === 'fxw'
+        ? h('p', { class: 'muted small' }, t('disc.from'), ' ', h('a', { class: 'link', href: entry.url!, target: '_blank', rel: 'noopener' }, 'Fuji X Weekly ↗'),
+          entry.sensor === 'IV' ? h('span', null, ' · ', t('disc.sensorIV')) : '')
+        : '',
+      entry.tips?.ev ? h('p', { class: 'muted small' }, t('disc.tipEv', { v: entry.tips.ev })) : '',
+      entry.tips?.iso ? h('p', { class: 'muted small' }, t('disc.tipIso', { v: entry.tips.iso })) : '',
+      entry.tips?.mono ? h('p', { class: 'muted small' }, t('disc.tipMono', { v: entry.tips.mono })) : '',
+    ) : ''
 
     drawRecipeForm(form, rec.recipe, bundled ? undefined : (next: Recipe) => {
       rec = { ...rec, recipe: next }
@@ -76,13 +94,14 @@ export const recipeView: View = (root, [id]) => {
     page.replaceChildren(
       h('div', { class: 'ed-top' },
         h('button', { class: 'icon-btn', 'aria-label': t('ed.back'), html: icons.back, onclick: () => { if (history.length > 1) history.back(); else navigate('recipes', true) } }),
-        h('div', { class: 'ed-title' }, h('div', { class: 'label' }, bundled ? t('home.popular') : t(rec.origin === 'mine' ? 'rec.tab.mine' : 'rec.tab.saved'))),
+        h('div', { class: 'ed-title' }, h('div', { class: 'label' }, bundled ? t('disc.title') : t(rec.origin === 'mine' ? 'rec.tab.mine' : 'rec.tab.saved'))),
         h('span', { style: { width: '48px' } }),
       ),
       h('div', { class: 'recipe-body' },
         thumb,
         nameInput,
         note ? h('p', { class: 'muted' }, note) : '',
+        info,
         summary,
         bundled ? h('button', { class: 'btn', onclick: async () => {
           const copy = await createRecipe(rec.name, rec.recipe, 'saved')
@@ -165,5 +184,5 @@ async function exportCard(rec: SavedRecipe) {
 
 /** Used by main.ts: saved + bundled recipes as sources for the recipe picker. */
 export async function recipeSources(): Promise<{ name: string; recipe: Recipe }[]> {
-  return [...(await listRecipes()).map(r => ({ name: r.name, recipe: r.recipe })), ...BUNDLED.map(b => ({ name: b.name, recipe: b.recipe }))]
+  return [...(await listRecipes()).map(r => ({ name: r.name, recipe: r.recipe })), ...CATALOG.map(c => ({ name: c.name, recipe: c.recipe }))]
 }

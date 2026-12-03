@@ -9,7 +9,7 @@ import { dbDelete, dbGet, dbGetAll, dbPut } from '../storage/db.ts'
 import { deleteFile, readFile, writeFile } from '../storage/opfs.ts'
 import { newId } from '../library/photos.ts'
 import { DEFAULT_RECIPE, FIELDS, type Recipe } from './recipe.ts'
-import { BUNDLED } from './bundled.ts'
+import { catalogEntry } from './catalog.ts'
 
 export interface SavedRecipe {
   id: string
@@ -39,7 +39,7 @@ export async function listRecipes(): Promise<SavedRecipe[]> {
 /** Get a recipe by id. Ids starting with "b:" are bundled (read-only) ones. */
 export async function getRecipe(id: string): Promise<SavedRecipe | undefined> {
   if (id.startsWith('b:')) {
-    const b = BUNDLED.find(x => 'b:' + x.key === id)
+    const b = catalogEntry(id.slice(2))
     return b ? { id, name: b.name, recipe: b.recipe, origin: 'saved', createdAt: 0, updatedAt: 0 } : undefined
   }
   return dbGet<SavedRecipe>('recipes', id)

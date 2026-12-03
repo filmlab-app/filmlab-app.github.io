@@ -36,6 +36,12 @@ The camera communication (`src/camera/`) is based on
 [FilmKit](https://github.com/eggricesoy/filmkit) by eggricesoy, MIT License —
 see [`LICENSE-FilmKit`](LICENSE-FilmKit). Changes are marked with `FilmLab:` comments.
 
+Film recipes marked "Fuji X Weekly" in the app come from
+[fujixweekly.com](https://fujixweekly.com) (Ritchie Roesch and contributors).
+Only their camera settings are included, with a link to each original page.
+`scripts/import-fxw.py` converts downloaded recipe pages into
+`src/recipes/fxw.json` and skips anything that doesn't map cleanly.
+
 ## Develop
 
 ```bash
