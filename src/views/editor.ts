@@ -20,7 +20,7 @@ import { icons } from '../ui/icons.ts'
 import { t } from '../i18n/index.ts'
 import { cameraService, CancelledError } from '../camera/camera-service.ts'
 import type { ConvertStage } from '../camera/ptp/session.ts'
-import { FIELDS, TONE_FIELDS, recipesEqual, summarize, type FieldDef, type Recipe } from '../recipes/recipe.ts'
+import { clampDR, FIELDS, TONE_FIELDS, recipesEqual, summarize, type FieldDef, type Recipe } from '../recipes/recipe.ts'
 import { getPhoto, makeThumbnail, markExported, outputFile, previewBlob, rafBytes, resultFile, saveResult, setCrop, type Crop, type Photo } from '../library/photos.ts'
 import { createZoomImage } from '../ui/zoom-image.ts'
 import { openCropper } from './crop.ts'
@@ -437,12 +437,6 @@ export const editorView: View = (root, [photoId]) => {
     if (originalUrl) URL.revokeObjectURL(originalUrl)
     if (resultUrl) URL.revokeObjectURL(resultUrl)
   }
-}
-
-/** Lower a recipe's dynamic range to what the RAW allows (maxDR), if known. */
-function clampDR(r: Recipe, maxDR: number | undefined): Recipe {
-  if (!maxDR || typeof r.dynamicRange !== 'number' || r.dynamicRange <= maxDR) return r
-  return { ...r, dynamicRange: maxDR as 100 | 200 | 400 }
 }
 
 /** "2026-10-19T10:01:21" → localized "19.10.2026, 10:01" */

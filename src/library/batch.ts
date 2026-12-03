@@ -8,7 +8,7 @@
 
 import { cameraService } from '../camera/camera-service.ts'
 import { getPhoto, rafBytes, saveResult } from './photos.ts'
-import type { Recipe } from '../recipes/recipe.ts'
+import { clampDR, type Recipe } from '../recipes/recipe.ts'
 import { log } from '../ui/debug-log.ts'
 
 export interface BatchProgress { done: number; total: number; current: string }
@@ -30,7 +30,9 @@ export async function applyRecipeBatch(
     if (!cameraService.isReady) { res.failed += ids.length - i; break }
     try {
       const jpeg = await cameraService.render(p.id, () => rafBytes(p), recipe, p.asShot)
-      await saveResult({ ...p, maxDR: cameraService.shotDynamicRange ?? p.maxDR }, jpeg, recipe, true)
+      const maxDR = cameraService.shotDynamicRange ?? p.maxDR
+      // Store the DR really used (the camera can't go above what the RAW was shot with)
+      await saveResult({ ...p, maxDR }, jpeg, clampDR(recipe, maxDR), true)
       res.ok++
       log(`Batch: ${p.fileName} done`, 'ok')
     } catch (err) {

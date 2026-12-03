@@ -379,3 +379,9 @@ export function toConversionParams(r: Recipe, asShot?: Recipe): ConversionParams
   if (changed('colorChromeBlue')) p.colorChromeFxBlue = STRENGTH_IDX[r.colorChromeBlue]
   return p
 }
+
+/** Lower a recipe's dynamic range to what the RAW allows (maxDR), if known. */
+export function clampDR(r: Recipe, maxDR: number | undefined): Recipe {
+  if (!maxDR || typeof r.dynamicRange !== 'number' || r.dynamicRange <= maxDR) return r
+  return { ...r, dynamicRange: maxDR as 100 | 200 | 400 }
+}
