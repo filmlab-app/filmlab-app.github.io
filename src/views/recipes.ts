@@ -60,7 +60,7 @@ export function recipeRow(rec: { id: string; name: string; recipe: Recipe }, sav
 
 /** Text used for searching a catalog recipe, in both languages. */
 function searchText(c: CatalogRecipe): string {
-  return [c.name, filmSimName(c.recipe.filmSimulation), ...c.vibes, ...c.vibes.map(v => t(vibeLabel(v))),
+  return [c.name, c.author ?? '', filmSimName(c.recipe.filmSimulation), ...c.vibes, ...c.vibes.map(v => t(vibeLabel(v))),
     c.note?.de, c.note?.en].filter(Boolean).join(' ')
 }
 const norm = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
@@ -129,7 +129,9 @@ export const recipesView: View = root => {
     count.textContent = t('disc.count', { n: shown.length, total: CATALOG.length })
     results.replaceChildren(...shown.map(c => recipeRow(
       { id: 'b:' + c.key, name: c.name, recipe: c.recipe }, undefined,
-      c.source === 'filmlab' ? (c.note?.[getLang()] ?? 'FilmLab') : `Fuji X Weekly · X-Trans ${c.sensor}`,
+      c.source === 'filmlab' ? (c.note?.[getLang()] ?? 'FilmLab')
+        : c.source === 'community' ? `${c.author} · ${c.note?.[getLang()] ?? ''}`
+        : `Fuji X Weekly · X-Trans ${c.sensor}`,
       c.vibes,
     )))
     if (!shown.length) results.append(h('p', { class: 'muted' }, t('disc.none')))

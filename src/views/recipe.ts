@@ -76,6 +76,7 @@ export const recipeView: View = (root, [id]) => {
       entry.source === 'fxw'
         ? h('p', { class: 'muted small' }, t('disc.from'), ' ', h('a', { class: 'link', href: entry.url!, target: '_blank', rel: 'noopener' }, 'Fuji X Weekly ↗'),
           entry.sensor === 'IV' ? h('span', null, ' · ', t('disc.sensorIV')) : '')
+        : entry.source === 'community' ? h('p', { class: 'muted small' }, t('disc.byAuthor', { author: entry.author ?? '' }))
         : '',
       entry.tips?.ev ? h('p', { class: 'muted small' }, t('disc.tipEv', { v: tipText(entry.tips.ev) })) : '',
       entry.tips?.iso ? h('p', { class: 'muted small' }, t('disc.tipIso', { v: tipText(entry.tips.iso) })) : '',

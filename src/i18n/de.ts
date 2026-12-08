@@ -333,4 +333,6 @@ export const de: Record<keyof typeof en, string> = {
   'vibe.slide': "Diafilm",
   'vibe.summer': "Sommer",
   'pick.search': "Rezepte suchen",
+  'vibe.winter': "Winter / Schnee",
+  'disc.byAuthor': "Rezept von {author}",
 }

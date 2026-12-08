@@ -331,4 +331,6 @@ export const en = {
   'vibe.slide': "slide film",
   'vibe.summer': "summer",
   'pick.search': "Search recipes",
+  'vibe.winter': "winter / snow",
+  'disc.byAuthor': "Recipe by {author}",
 }
