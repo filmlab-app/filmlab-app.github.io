@@ -28,6 +28,7 @@ src/
 ├── i18n/                   German / English texts
 └── ui/                     DOM helpers, icons, debug log
 sw/sw.template.js           service worker (offline) — filled in at build time
+tests/                      automatic tests with a pretend camera (see below)
 ```
 
 ## Credits & license
@@ -48,8 +49,21 @@ Only their camera settings are included, with a link to each original page.
 npm install
 npm run dev        # local dev server (WebUSB works on localhost)
 npm run build      # type-check + production build into dist/
+npm test           # run the tests (build first)
 npm run icons      # re-render PNG icons from public/icons/*.svg
 ```
+
+## Tests
+
+`tests/` uses the built app like a person would: it opens a browser, imports
+photos, drags sliders, saves … The camera is replaced by
+`tests/helpers/mock-camera.js`, a pretend X-T30 III that speaks the same USB
+language. So everything up to the USB cable is tested — but not whether the
+real camera accepts a value or how a picture looks. Try such changes on the
+real camera.
+
+First time only: `npx playwright install chromium` downloads the test browser.
+The tests also run before every publish; if one fails, nothing is published.
 
 ## Install on your phone (no APK needed)
 
@@ -59,7 +73,9 @@ npm run icons      # re-render PNG icons from public/icons/*.svg
    service worker stores the whole app on the phone, and WebUSB works inside
    the installed app.
 
-Good to know: updates arrive the next time you open the app while online.
+Good to know: the app always starts from the copy on the phone. If there is a
+new version, it is downloaded in the background and FilmLab shows a "Reload"
+button; otherwise it is used from the next start on.
 Photos and recipes live in Chrome's storage for this site — "clear site data"
 deletes them, so save important renders to the gallery and export recipes.
 (An Android APK via Trusted Web Activity was planned as Phase 4 but dropped:

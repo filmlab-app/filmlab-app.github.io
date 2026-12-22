@@ -13,7 +13,7 @@
 import { FujiCamera, CancelledError, type ConvertHooks } from './ptp/session.ts'
 import { FUJI_VENDOR_ID } from './ptp/constants.ts'
 import { patchProfile } from './profile/d185.ts'
-import { toConversionParams, type Recipe } from '../recipes/recipe.ts'
+import { clampDR, toConversionParams, type Recipe } from '../recipes/recipe.ts'
 import { log } from '../ui/debug-log.ts'
 
 export type CameraStatus =
@@ -27,6 +27,14 @@ export type CameraStatus =
 
 const PAIRED_KEY = 'filmlab.cameraPaired'
 
+export interface RenderResult {
+  jpeg: Uint8Array
+  /** The settings REALLY used (dynamic range may be lower than requested) */
+  used: Recipe
+  /** Dynamic range the photo was shot with = the highest it can be developed with */
+  maxDR: number | null
+}
+
 export class CameraService {
   status: CameraStatus = 'idle'
   /** Last error text (for the UI), if status = 'error' */
@@ -36,7 +44,12 @@ export class CameraService {
   private loadedPhotoId: string | null = null
   private listeners = new Set<() => void>()
   private autoConnecting = false
-  private upload: { photoId: string; promise: Promise<void> } | null = null
+  /** The render that is next in line (see render()) */
+  private waiting: { run: () => Promise<RenderResult>; resolve: (r: RenderResult) => void; reject: (err: unknown) => void } | null = null
+  /** true while renders are being worked off */
+  private working = false
+  /** Stops the running render at once (used when the camera is gone) */
+  private abortRender: ((err: Error) => void) | null = null
 
   get model(): string { return this.camera?.modelName ?? '' }
   get firmware(): string { return this.camera?.firmwareVersion ?? '' }
@@ -77,8 +90,7 @@ export class CameraService {
       if (this.camera?.isDevice(e.device)) {
         log('--- Camera disconnected (cable or power) ---', 'warn')
         void this.camera.disconnect().catch(() => {})
-        this.camera = null
-        this.loadedPhotoId = null
+        this.cameraGone()
         this.setStatus('waiting')
       }
     })
@@ -143,53 +155,90 @@ export class CameraService {
   async disconnect(): Promise<void> {
     if (!this.camera) return
     await this.camera.disconnect()
-    this.camera = null
-    this.loadedPhotoId = null
+    this.cameraGone()
     this.setStatus(this.pairedBefore ? 'waiting' : 'idle')
   }
 
+  /** The connection is over: forget the camera and give up the running render. */
+  private cameraGone() {
+    this.camera = null
+    this.loadedPhotoId = null
+    // Don't wait for an answer that never comes — otherwise the next renders
+    // would be stuck behind this one, even after plugging the camera in again.
+    this.abortRender?.(new Error('Camera disconnected'))
+  }
+
   /**
-   * Render a photo with a recipe IN THE CAMERA and return the JPEG.
+   * Render a photo with a recipe IN THE CAMERA.
    *
-   * Uploads the RAF first if a different photo is in the camera. If a newer
-   * render is requested while this one waits, this one is cancelled
-   * (throws CancelledError) — only the latest settings matter.
+   * One render = "upload the RAF if a different photo is in the camera" +
+   * "convert with these settings". These two steps must never be mixed with
+   * those of another photo: if photo B were uploaded between them, the camera
+   * would develop B and we would store it as photo A. So renders run strictly
+   * one after another.
+   *
+   * At most one render waits for its turn. If a newer one is requested, the
+   * waiting one is cancelled (throws CancelledError) — only the latest matters.
    */
-  async render(
+  render(
     photoId: string,
     getRaf: () => Promise<ArrayBuffer | null>,
     recipe: Recipe,
     asShot: Recipe,
     hooks: ConvertHooks = {},
-  ): Promise<Uint8Array> {
+  ): Promise<RenderResult> {
+    this.waiting?.reject(new CancelledError())
+    return new Promise((resolve, reject) => {
+      this.waiting = { run: () => this.develop(photoId, getRaf, recipe, asShot, hooks), resolve, reject }
+      void this.work()
+    })
+  }
+
+  /** Runs the waiting render, then the next one that arrived meanwhile, … */
+  private async work(): Promise<void> {
+    if (this.working) return
+    this.working = true
+    while (this.waiting) {
+      const job = this.waiting
+      this.waiting = null
+      try {
+        // Whatever happens first: the render is finished, or the camera is gone
+        const gone = new Promise<never>((_, reject) => { this.abortRender = reject })
+        job.resolve(await Promise.race([job.run(), gone]))
+      } catch (err) {
+        job.reject(err)
+      }
+      this.abortRender = null
+    }
+    this.working = false
+  }
+
+  private async develop(
+    photoId: string,
+    getRaf: () => Promise<ArrayBuffer | null>,
+    recipe: Recipe,
+    asShot: Recipe,
+    hooks: ConvertHooks,
+  ): Promise<RenderResult> {
     const cam = this.camera
     if (!cam || this.status !== 'connected') throw new Error('Camera not connected')
 
     if (this.loadedPhotoId !== photoId || !cam.rafLoaded) {
-      // If an upload of this same photo is already running, wait for it
-      // instead of uploading 50 MB a second time.
-      if (!this.upload || this.upload.photoId !== photoId) {
-        const promise = (async () => {
-          const raf = await getRaf()
-          if (!raf) throw new Error('RAF file missing from storage')
-          this.loadedPhotoId = null
-          await cam.uploadRaf(raf, hooks)
-          this.loadedPhotoId = photoId
-        })()
-        this.upload = { photoId, promise }
-        promise.catch(() => {}).finally(() => { if (this.upload?.promise === promise) this.upload = null })
-      }
-      await this.upload.promise
+      const raf = await getRaf()
+      if (!raf) throw new Error('RAF file missing from storage')
+      this.loadedPhotoId = null
+      await cam.uploadRaf(raf, hooks)
+      if (this.camera !== cam) throw new Error('Camera disconnected') // it's another connection now
+      this.loadedPhotoId = photoId
     }
     // A RAW can't be developed with MORE dynamic range than it was shot with
     // (the camera returns a green image). Clamp to what the photo allows.
-    const shotDR = this.shotDynamicRange
-    if (shotDR && typeof recipe.dynamicRange === 'number' && recipe.dynamicRange > shotDR) {
-      recipe = { ...recipe, dynamicRange: shotDR as 100 | 200 | 400 }
-    }
-    const params = toConversionParams(recipe, asShot)
+    const maxDR = this.shotDynamicRange
+    const used = clampDR(recipe, maxDR ?? undefined)
+    const params = toConversionParams(used, asShot)
     log(`Render: ${JSON.stringify(params)}`)
-    return cam.reconvert(base => patchProfile(base, params), hooks)
+    const jpeg = await cam.reconvert(base => patchProfile(base, params), hooks)
+    return { jpeg, used, maxDR }
   }
 }
 

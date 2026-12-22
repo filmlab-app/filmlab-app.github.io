@@ -22,6 +22,58 @@ let mainEl: HTMLElement
 let navEl: HTMLElement
 let cleanup: (() => void) | void
 
+// ---------------------------------------------------------------------------
+// Scroll position: "back" should bring you to where you were
+// ---------------------------------------------------------------------------
+// Every entry in the browser history gets a key. When a screen is left, we
+// remember its scroll position under that key. If an entry that already HAS a
+// key is shown, the user came back to it → scroll there again. A new entry
+// (link or navigate()) has no key yet → start at the top.
+
+const scrollPositions = new Map<string, number>()
+let shownKey = ''
+let keyCounter = 0
+const session = Date.now().toString(36) // keys of an earlier app start must not match
+
+/** Key of the current history entry (made now if it doesn't have one). */
+function historyKey(): string {
+  const state = (history.state ?? {}) as { key?: string }
+  if (state.key) return state.key
+  const key = `${session}-${++keyCounter}`
+  history.replaceState({ ...state, key }, '')
+  return key
+}
+
+/**
+ * Scroll to `top`. The screen fills up a moment later (photos come from the
+ * database), so keep trying until it is tall enough and has settled —
+ * but stop as soon as the user touches the screen.
+ */
+let stopRestoring = () => {}
+function restoreScroll(top: number): void {
+  stopRestoring()
+  window.scrollTo(0, top)
+  if (top <= 0) return
+  const start = performance.now()
+  let reachedAt = 0
+  let frame = 0
+  const step = () => {
+    window.scrollTo(0, top)
+    const now = performance.now()
+    if (!reachedAt && Math.abs(window.scrollY - top) < 2) reachedAt = now
+    if ((reachedAt && now - reachedAt > 400) || now - start > 3000) stopRestoring()
+    else frame = requestAnimationFrame(step)
+  }
+  const events = ['pointerdown', 'wheel', 'keydown'] as const
+  stopRestoring = () => {
+    cancelAnimationFrame(frame)
+    for (const e of events) window.removeEventListener(e, stopRestoring)
+    stopRestoring = () => {}
+  }
+  for (const e of events) window.addEventListener(e, stopRestoring, { passive: true })
+  frame = requestAnimationFrame(step)
+}
+
 export function addRoute(name: string, view: View, opts: { tab?: string; fullscreen?: boolean } = {}): void {
   routes.set(name, { name, view, ...opts })
 }
@@ -58,19 +110,21 @@ function render() {
   const [name = 'home', ...params] = location.hash.replace(/^#\/?/, '').split('/')
   const route = routes.get(name) ?? routes.get('home')!
 
+  if (shownKey) scrollPositions.set(shownKey, window.scrollY)
   if (cleanup) cleanup()
   document.body.classList.toggle('fullscreen-route', !!route.fullscreen)
   renderNav(route.tab ?? route.name)
   mainEl.textContent = ''
-  mainEl.scrollTop = 0
-  window.scrollTo(0, 0)
+  shownKey = historyKey()
   cleanup = route.view(mainEl, params.map(decodeURIComponent))
+  restoreScroll(scrollPositions.get(shownKey) ?? 0)
 }
 
 export function startShell(root: HTMLElement): void {
   mainEl = h('main', { class: 'view', id: 'view' })
   navEl = h('nav', { class: 'tabbar', 'aria-label': 'Main' })
   root.append(mainEl, navEl)
+  history.scrollRestoration = 'manual' // we do it ourselves, see restoreScroll()
   window.addEventListener('hashchange', render)
   onLangChange(render) // redraw everything in the new language
   render()

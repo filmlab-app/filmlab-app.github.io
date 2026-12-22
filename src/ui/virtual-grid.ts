@@ -25,8 +25,6 @@ export interface VirtualGrid {
   el: HTMLElement
   /** New data and/or column count → recompute layout */
   setData(groups: Group[], cols: number): void
-  /** Re-draw visible rows (e.g. after the selection changed) */
-  refresh(): void
   /** Scroll so that photo #index is visible */
   scrollToIndex(index: number): void
   destroy(): void
@@ -40,8 +38,10 @@ export function createVirtualGrid(renderCell: (photo: Photo, index: number) => H
   let groups: Group[] = []
   const live = new Map<number, HTMLElement>() // row index → element on screen
   let frame = 0
+  let lastWidth = 0
 
   function layout() {
+    lastWidth = el.clientWidth
     const width = el.clientWidth || window.innerWidth
     const cell = (width - GAP * (cols - 1)) / cols
     rows = []
@@ -115,13 +115,14 @@ export function createVirtualGrid(renderCell: (photo: Photo, index: number) => H
 
   const onScroll = () => { if (!frame) frame = requestAnimationFrame(update) }
   window.addEventListener('scroll', onScroll, { passive: true })
-  const ro = new ResizeObserver(() => layout())
+  // Only a new WIDTH needs a new layout. (The height changes with every
+  // setData(); reacting to that would draw everything twice.)
+  const ro = new ResizeObserver(() => { if (el.clientWidth !== lastWidth) layout() })
   ro.observe(el)
 
   return {
     el,
     setData(g, c) { groups = g; cols = c; layout() },
-    refresh() { for (const node of live.values()) node.remove(); live.clear(); update() },
     scrollToIndex(index) {
       const row = rows.find(r => r.kind === 'cells' && index >= r.firstIndex && index < r.firstIndex + r.photos.length)
       if (!row) return

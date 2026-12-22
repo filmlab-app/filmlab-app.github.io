@@ -78,12 +78,14 @@ export function formatBytes(n: number): string {
 let toastEl: HTMLElement | null = null
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 
-export function toast(text: string, kind: 'info' | 'error' = 'info', ms = 3200): void {
+/** `action` adds a button to the toast, e.g. "Reload". */
+export function toast(text: string, kind: 'info' | 'error' = 'info', ms = 3200, action?: { label: string; run: () => void }): void {
   if (!toastEl) {
     toastEl = h('div', { class: 'toast', role: 'status', 'aria-live': 'polite' })
     document.body.append(toastEl)
   }
-  toastEl.textContent = text
+  replaceChildren(toastEl, h('span', null, text),
+    action && h('button', { class: 'toast-btn', onclick: () => { toastEl?.classList.remove('show'); action.run() } }, action.label))
   toastEl.dataset.kind = kind
   toastEl.classList.add('show')
   clearTimeout(toastTimer)

@@ -36,7 +36,7 @@ body { overscroll-behavior-y: contain; } /* no "pull to refresh" while scrolling
 }
 .tab {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-  color: var(--ink-faint);
+  color: var(--ink-soft);
   text-decoration: none;
   font-family: var(--font-mono);
   font-size: 10.5px;
@@ -299,12 +299,19 @@ body.fullscreen-route .view { padding: 0; max-width: none; }
   position: fixed; left: 50%; z-index: 300;
   bottom: calc(var(--tabbar-h) + var(--safe-b) + 16px);
   transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
-  max-width: calc(100vw - 32px); padding: 12px 18px; border-radius: 12px;
+  width: max-content; max-width: calc(100vw - 32px); padding: 12px 18px; border-radius: 12px;
   background: var(--ink); color: var(--paper); font-size: 14px;
   transition: opacity 0.2s, transform 0.2s;
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast[data-kind="error"] { background: var(--danger); }
+/* A toast with a button must be tappable (while it is visible) */
+.toast:has(.toast-btn) { display: flex; align-items: center; gap: 14px; }
+.toast.show:has(.toast-btn) { pointer-events: auto; }
+.toast-btn {
+  flex: none; min-height: 40px; padding: 0 14px; border: 1px solid currentColor; border-radius: 999px;
+  background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
 /* In the editor the bottom is busy (sheets, buttons) → show toasts at the top */
 body.fullscreen-route .toast { bottom: auto; top: calc(var(--safe-t) + 64px); transform: translate(-50%, -20px); }
 body.fullscreen-route .toast.show { transform: translate(-50%, 0); }
@@ -399,6 +406,11 @@ body.selecting .tabbar { display: none; }
 .date-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; }
 .opt.two-line { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; padding: 8px 4px; }
 .opt.danger { color: var(--danger); }
+/* Recipe picker: sample image + name + summary */
+.opt.with-thumb { justify-content: flex-start; padding: 8px 4px; }
+.opt.with-thumb .rec-thumb { flex: none; }
+.opt-text { min-width: 0; display: grid; gap: 3px; }
+.opt-text .label { overflow-wrap: anywhere; }
 
 /* ===================================================================== */
 /* Viewer (always dark, like a lightbox)                                  */

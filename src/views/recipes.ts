@@ -4,6 +4,7 @@
  * sample images rendered by your camera on your own preview photo.
  */
 
+import { keepAwake } from '../ui/wake-lock.ts'
 import { h, toast, openSheet } from '../ui/dom.ts'
 import { icons } from '../ui/icons.ts'
 import { t, getLang, type Dict } from '../i18n/index.ts'
@@ -182,10 +183,10 @@ export const recipesView: View = root => {
     sheet.body.append(text, h('div', { class: 'progress-bar' }, fill),
       h('div', { class: 'row end' }, h('button', { class: 'btn ghost', onclick: () => sheet.close() }, t('common.cancel'))))
     try {
-      const r = await generatePreviews(items, (d, n) => {
+      const r = await keepAwake(() => generatePreviews(items, (d, n) => {
         text.textContent = t('disc.progress', { d: Math.min(d + 1, n), n })
         fill.style.width = `${(d / n) * 100}%`
-      }, () => cancelled)
+      }, () => cancelled))
       toast(t('disc.done', { n: r.made }), r.failed ? 'error' : 'info')
     } catch (err) {
       log(`Previews failed: ${err}`, 'error')

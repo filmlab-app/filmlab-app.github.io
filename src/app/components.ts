@@ -6,7 +6,7 @@ import { h } from '../ui/dom.ts'
 import { icons } from '../ui/icons.ts'
 import { t, getLang, setLang, type Dict } from '../i18n/index.ts'
 import { cameraService, type CameraStatus } from '../camera/camera-service.ts'
-import { importFiles, isEdited, thumbUrl, type Photo } from '../library/photos.ts'
+import { importFiles, isEdited, thumbUrl, type ImportError, type Photo } from '../library/photos.ts'
 import { toast } from '../ui/dom.ts'
 import { navigate } from './shell.ts'
 import { getTheme, setTheme, type ThemeChoice } from './theme.ts'
@@ -75,7 +75,8 @@ export function thumb(p: Photo, onClick?: () => void): HTMLElement {
   void thumbUrl(p).then(url => { if (url) img.src = url })
   return h('button', { class: 'thumb', onclick: onClick, 'aria-label': p.fileName },
     img,
-    isEdited(p) ? h('span', { class: 'badge label' }, t('lib.edited')) : null,
+    p.draft ? h('span', { class: 'badge label' }, t('lib.draft'))
+      : isEdited(p) ? h('span', { class: 'badge label' }, t('lib.edited')) : null,
   )
 }
 
@@ -105,8 +106,15 @@ export function importButton(kind: 'primary' | 'ghost' | 'icon' = 'primary'): HT
     btn.removeAttribute('disabled')
 
     const ok = results.filter(r => r.ok)
-    const failed = results.length - ok.length
-    if (failed) toast(t('import.failed', { n: failed }), 'error')
+    // Say what the problem was: storage full / not a RAF / something else
+    const count = (error: ImportError) => results.filter(r => !r.ok && r.error === error).length
+    const full = count('full'), notRaf = count('not-raf'), other = count('other')
+    const problems = [
+      full && t('import.full', { n: full }),
+      notRaf && t('import.failed', { n: notRaf }),
+      other && t('import.other', { n: other }),
+    ].filter(Boolean)
+    if (problems.length) toast(problems.join(' '), 'error', 8000)
     else toast(t('import.done', { n: ok.length }))
     if (ok.length === 1 && ok[0].ok) navigate(`edit/${ok[0].photo.id}`)
   })

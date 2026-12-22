@@ -5,8 +5,8 @@
  */
 
 import { h, openSheet } from '../ui/dom.ts'
-import { icons } from '../ui/icons.ts'
 import { t } from '../i18n/index.ts'
+import { numberControl } from './number-control.ts'
 import { FIELDS, TONE_FIELDS, type FieldDef, type Recipe } from '../recipes/recipe.ts'
 
 /**
@@ -37,27 +37,26 @@ function openPicker(f: FieldDef, start: Recipe, commit: (r: Recipe) => void): vo
     recipe = next
     commit(next)
   }
-  const draw = () => {
-    const opts = f.options()
+  /** "Why can't I change this?" note — hidden while it doesn't apply */
+  const note = h('p', { class: 'sheet-note' })
+  const syncNote = () => {
     const reason = f.lockedBy?.(recipe)
-    const note = reason ? [h('p', { class: 'sheet-note' }, t(reason))] : []
-    if (!f.numeric) {
-      sheet.body.replaceChildren(...note, h('div', { class: 'opt-list' }, ...opts.map(o =>
-        h('button', { class: `opt${o.value === recipe[f.key] ? ' on' : ''}`, onclick: () => { set(o.value); sheet.close() } }, o.label))))
-      return
-    }
-    const idx = Math.max(0, opts.findIndex(o => o.value === recipe[f.key]))
-    const slider = h('input', { type: 'range', min: 0, max: opts.length - 1, step: 1, value: idx, class: 'slider', 'aria-label': t(f.label) }) as HTMLInputElement
-    slider.addEventListener('input', () => { set(opts[Number(slider.value)].value); draw() })
-    sheet.body.replaceChildren(...note,
-      h('div', { class: 'stepper' },
-        h('button', { class: 'icon-btn big', 'aria-label': '−', html: icons.minus, disabled: idx === 0, onclick: () => { set(opts[idx - 1].value); draw() } }),
-        h('div', { class: 'stepper-value' }, opts[idx]?.label ?? '?'),
-        h('button', { class: 'icon-btn big', 'aria-label': '+', html: icons.plus, disabled: idx === opts.length - 1, onclick: () => { set(opts[idx + 1].value); draw() } }),
-      ),
-      slider,
-      h('div', { class: 'row end' }, h('button', { class: 'btn small', onclick: () => sheet.close() }, t('ed.done'))),
-    )
+    note.hidden = !reason
+    note.textContent = reason ? t(reason) : ''
   }
-  draw()
+  syncNote()
+
+  const opts = f.options()
+  if (!f.numeric) {
+    sheet.body.append(note, h('div', { class: 'opt-list' }, ...opts.map(o =>
+      h('button', { class: `opt${o.value === recipe[f.key] ? ' on' : ''}`, onclick: () => { set(o.value); sheet.close() } }, o.label))))
+    return
+  }
+  const control = numberControl({
+    label: t(f.label), options: opts,
+    get: () => recipe[f.key],
+    set: v => { set(v); syncNote() },
+  })
+  sheet.body.append(note, ...control.els,
+    h('div', { class: 'row end' }, h('button', { class: 'btn small', onclick: () => sheet.close() }, t('ed.done'))))
 }

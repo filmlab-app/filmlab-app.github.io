@@ -1,4 +1,5 @@
-# Builds FilmLab and publishes it to GitHub Pages on every push.
+# Builds FilmLab, tests it and publishes it to GitHub Pages on every push.
+# If a test fails, nothing is published and the old version stays online.
 # WebUSB only works over HTTPS — GitHub Pages gives us HTTPS for free.
 name: Deploy to GitHub Pages
 
@@ -27,6 +28,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      # The tests use the app in a real (invisible) browser with a pretend camera
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

@@ -82,3 +82,17 @@ are not documented anywhere:
   highlight/shadow in 0.5 steps (×10 encoding: +2.5 → 25).
 - **Speed:** 54 MB RAF upload ≈ 0.5 s, conversion ≈ 0.4 s, polling for the
   result every 250 ms works fine (FilmKit: 1 s).
+
+## How the app keeps things in order
+
+Three rules that are easy to break by accident when you change the code:
+
+- **One render at a time** (`CameraService.render`). A render is two steps:
+  upload the RAF, then convert. If another photo's upload slipped in between,
+  the camera would develop the wrong photo. That's why renders wait in line.
+- **Change records with `dbUpdate`**, not "read, change, write". The camera may
+  finish a render while you tap the heart; `dbUpdate` does all three steps in
+  one database transaction, so nobody overwrites the other's change.
+- **Drafts.** `photo.recipe` = settings of the stored picture, `photo.draft` =
+  newer settings the camera hasn't developed yet. The editor continues with the
+  draft and develops it as soon as the camera is connected.

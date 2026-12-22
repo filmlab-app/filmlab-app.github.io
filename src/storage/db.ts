@@ -66,6 +66,32 @@ export async function dbPut<T>(name: StoreName, value: T, key?: IDBValidKey): Pr
   await done((await store(name, 'readwrite')).put(value, key))
 }
 
+/**
+ * Change ONE record safely: read it, let `change` make the new version, write
+ * it back — all inside a single transaction.
+ *
+ * Why not simply dbGet + dbPut? Between the two, somebody else may write the
+ * same record (e.g. the camera finishes a render while you tap the heart),
+ * and the second write would silently undo the first one. Inside a readwrite
+ * transaction the database makes everybody else wait.
+ *
+ * Returns the new record, or undefined if it doesn't exist (any more).
+ */
+export async function dbUpdate<T>(name: StoreName, key: IDBValidKey, change: (old: T) => T): Promise<T | undefined> {
+  const s = await store(name, 'readwrite')
+  return new Promise((resolve, reject) => {
+    const get = s.get(key) as IDBRequest<T | undefined>
+    get.onerror = () => reject(get.error)
+    get.onsuccess = () => {
+      if (get.result === undefined) { resolve(undefined); return }
+      const next = change(get.result)
+      const put = s.put(next)
+      put.onsuccess = () => resolve(next)
+      put.onerror = () => reject(put.error)
+    }
+  })
+}
+
 export async function dbDelete(name: StoreName, key: IDBValidKey): Promise<void> {
   await done((await store(name, 'readwrite')).delete(key))
 }

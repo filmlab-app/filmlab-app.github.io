@@ -14,7 +14,7 @@ import { cameraService } from '../camera/camera-service.ts'
 import { dbGet, dbPut } from '../storage/db.ts'
 import { deleteFile, readFile, writeFile } from '../storage/opfs.ts'
 import { getPhoto, makeThumbnail, rafBytes, type Photo } from '../library/photos.ts'
-import { clampDR, type Recipe } from './recipe.ts'
+import type { Recipe } from './recipe.ts'
 import { log } from '../ui/debug-log.ts'
 
 const KEY = 'recipePreviews'
@@ -86,8 +86,7 @@ export async function generatePreviews(
     onProgress(i, items.length)
     const { key, recipe } = items[i]
     try {
-      const maxDR = cameraService.shotDynamicRange ?? photo.maxDR
-      const jpeg = await cameraService.render(photo.id, () => rafBytes(photo), clampDR(recipe, maxDR), photo.asShot)
+      const { jpeg } = await cameraService.render(photo.id, () => rafBytes(photo), recipe, photo.asShot)
       const thumb = await makeThumbnail(new Blob([jpeg as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' }), 720, photo.crop)
       await writeFile(path(key), thumb.blob)
       const cur = await state()

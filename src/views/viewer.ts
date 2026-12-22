@@ -16,10 +16,10 @@ import { icons } from '../ui/icons.ts'
 import { t } from '../i18n/index.ts'
 import { FIELDS, summarize } from '../recipes/recipe.ts'
 import {
-  deletePhoto, isEdited, exportName, getPhoto, markExported, previewBlob, outputFile, thumbUrl, updatePhoto, type Photo,
+  changePhoto, deletePhoto, isEdited, exportName, getPhoto, markExported, previewBlob, outputFile, thumbUrl, type Photo,
 } from '../library/photos.ts'
 import { formatBytes } from '../ui/dom.ts'
-import { saveFiles, shareFiles } from '../library/export.ts'
+import { confirmDrafts, saveFiles, shareFiles } from '../library/export.ts'
 import { pushBack } from '../ui/back-stack.ts'
 
 export interface ViewerOptions {
@@ -269,10 +269,9 @@ export function openViewer(list: Photo[], startIndex: number, opts: ViewerOption
 
   // ---- actions ----
   heartBtn.addEventListener('click', async () => {
-    const p = photos[index]
-    const updated = { ...p, favorite: !p.favorite }
-    photos[index] = updated
-    await updatePhoto(updated)
+    const i = index
+    const favorite = !photos[i].favorite
+    photos[i] = (await changePhoto(photos[i].id, p => ({ ...p, favorite }))) ?? photos[i]
     void draw()
   })
   compareBtn.addEventListener('click', () => { showOriginal = !showOriginal; void draw() })
@@ -281,6 +280,7 @@ export function openViewer(list: Photo[], startIndex: number, opts: ViewerOption
     const p = photos[index]
     const f = await outputFile(p)
     if (!f) { toast(t('view.noRender')); return null }
+    if (!(await confirmDrafts([(await getPhoto(p.id)) ?? p]))) return null
     return new File([f], exportName(p), { type: 'image/jpeg' })
   }
   async function doSave() {

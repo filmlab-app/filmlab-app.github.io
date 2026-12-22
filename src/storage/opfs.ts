@@ -61,6 +61,11 @@ export function isOpfsSupported(): boolean {
   return typeof navigator !== 'undefined' && !!navigator.storage?.getDirectory
 }
 
+/** Did this error happen because the storage is full? */
+export function isStorageFullError(err: unknown): boolean {
+  return (err as DOMException | null)?.name === 'QuotaExceededError'
+}
+
 /** How much storage the app uses / may use (bytes). */
 export async function storageEstimate(): Promise<{ usage: number; quota: number }> {
   const e = await navigator.storage.estimate()

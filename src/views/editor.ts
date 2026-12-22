@@ -13,15 +13,17 @@
  * render, the next render starts as soon as the camera is free.
  */
 
-import { h, debounce, toast, openSheet, promptSheet, type Sheet } from '../ui/dom.ts'
+import { h, confirmSheet, debounce, toast, openSheet, promptSheet, type Sheet } from '../ui/dom.ts'
 import { createRecipe } from '../recipes/store.ts'
 import { pickRecipe } from '../app/recipe-picker.ts'
+import { numberControl } from '../app/number-control.ts'
 import { icons } from '../ui/icons.ts'
 import { t } from '../i18n/index.ts'
 import { cameraService, CancelledError } from '../camera/camera-service.ts'
 import type { ConvertStage } from '../camera/ptp/session.ts'
-import { clampDR, FIELDS, TONE_FIELDS, recipesEqual, summarize, type FieldDef, type Recipe } from '../recipes/recipe.ts'
-import { getPhoto, makeThumbnail, markExported, outputFile, previewBlob, rafBytes, resultFile, saveResult, setCrop, type Crop, type Photo } from '../library/photos.ts'
+import { clampDR, FIELDS, TONE_FIELDS, recipeForPhoto, recipesEqual, summarize, type FieldDef, type Recipe } from '../recipes/recipe.ts'
+import { currentRecipe, exportName, getPhoto, makeThumbnail, markExported, outputFile, previewBlob, rafBytes, resultFile, saveDraft, saveResult, setCrop, type Crop, type Photo } from '../library/photos.ts'
+import { isStorageFullError } from '../storage/opfs.ts'
 import { createZoomImage } from '../ui/zoom-image.ts'
 import { openCropper } from './crop.ts'
 import { cameraPill } from '../app/components.ts'
@@ -42,6 +44,8 @@ export const editorView: View = (root, [photoId]) => {
   let showOriginal = false
   let rendering = false
   let renderAgain = false
+  /** Do the tiles show something else than the picture? */
+  const isDirty = () => !rendered || !recipesEqual(recipe, rendered)
 
   // ---- elements ----
   // The image: zoomable (pinch / double-tap) and shown with the photo's crop
@@ -100,19 +104,20 @@ export const editorView: View = (root, [photoId]) => {
     if (!photo) { toast(t('ed.notFound'), 'error'); navigate('library', true); return }
     title.replaceChildren(h('div', { class: 'label' }, photo.fileName), h('div', { class: 'ed-date' }, formatDate(photo.dateTaken)))
 
-    recipe = clampDR({ ...(photo.recipe ?? photo.asShot) }, photo.maxDR)
+    // Continue where you left off (unfinished changes = "draft")
+    recipe = clampDR({ ...currentRecipe(photo) }, photo.maxDR)
     const pv = await previewBlob(photo)
     if (pv) originalUrl = URL.createObjectURL(pv)
     if (photo.resultSize) {
       const f = await resultFile(photo.id)
-      if (f) { resultUrl = URL.createObjectURL(f); rendered = { ...recipe } }
+      if (f) { resultUrl = URL.createObjectURL(f); rendered = clampDR({ ...(photo.recipe ?? photo.asShot) }, photo.maxDR) }
     }
     if (disposed) return
     drawTiles()
     showImage()
     updateStatus()
-    // No camera render yet? Do one now if the camera is there.
-    if (!rendered) scheduleRender(0)
+    // No camera render yet, or an unfinished draft? Develop now if the camera is there.
+    if (isDirty()) scheduleRender(0)
   })()
 
   // When the camera (re)connects and the shown image is out of date → render.
@@ -124,8 +129,6 @@ export const editorView: View = (root, [photoId]) => {
   // ======================================================================
   // Rendering in the camera
   // ======================================================================
-
-  const isDirty = () => !rendered || !recipesEqual(recipe, rendered)
 
   const STAGE_TEXT: Record<ConvertStage, string> = {
     upload: t('ed.stage.upload'),
@@ -141,17 +144,43 @@ export const editorView: View = (root, [photoId]) => {
     if (delay === 0) { debouncedRender.cancel(); void render() } else debouncedRender()
   }
 
-  async function render() {
-    if (disposed || !photo || photo.rafDeleted || !cameraService.isReady || !isDirty()) { updateStatus(); return }
-    if (rendering) { renderAgain = true; return } // camera busy: run again when done
+  /** Can the camera develop this photo right now? */
+  const canRender = () => !!photo && !photo.rafDeleted && cameraService.isReady
+
+  /**
+   * Develop the current settings. While the camera is busy, this only notes
+   * "once more afterwards". The promise is fulfilled when the camera is done
+   * with everything: true = the picture is there, false = it didn't work.
+   */
+  let running: Promise<boolean> | null = null
+  function render(): Promise<boolean> {
+    if (running) { renderAgain = true; return running }
+    if (disposed || !canRender() || !isDirty()) { updateStatus(); return Promise.resolve(!isDirty()) }
+    running = (async () => {
+      let ok = false
+      do {
+        renderAgain = false
+        ok = await renderOnce()
+      } while (renderAgain && !disposed && canRender() && isDirty())
+      running = null
+      return ok
+    })()
+    return running
+  }
+
+  async function renderOnce(): Promise<boolean> {
+    if (!photo) return false
     rendering = true
     const p = photo
     const snapshot = { ...recipe }
     const t0 = performance.now()
     overlay.hidden = false
     overlayText.textContent = t('ed.stage.start')
+    updateStatus()
     try {
-      const jpeg = await cameraService.render(p.id, () => rafBytes(p), snapshot, p.asShot, {
+      // `used` = what was REALLY used. The camera service develops with at most
+      // the DR the RAW was shot with, so it can differ from what we asked for.
+      const { jpeg, used, maxDR } = await cameraService.render(p.id, () => rafBytes(p), snapshot, p.asShot, {
         onStage: s => { overlayText.textContent = STAGE_TEXT[s] },
         onUploadProgress: (done, total) => {
           overlayText.textContent = `${STAGE_TEXT.upload} ${Math.round((done / total) * 100)} %`
@@ -159,35 +188,58 @@ export const editorView: View = (root, [photoId]) => {
       })
       const secs = ((performance.now() - t0) / 1000).toFixed(1)
       log(`Rendered ${p.fileName} in ${secs} s (${(jpeg.length / 1024 / 1024).toFixed(1)} MB)`, 'ok')
-      const maxDR = cameraService.shotDynamicRange ?? p.maxDR
-      // The camera service develops with at most the DR the RAW was shot with;
-      // store and show what was REALLY used, not e.g. a DR400 the RAW can't do.
-      const used = clampDR(snapshot, maxDR)
-      // Use the LATEST record (the crop may have been changed while the camera worked)
-      photo = await saveResult({ ...((await getPhoto(p.id)) ?? p), maxDR }, jpeg, used)
-      if (disposed) return
+      const saved = await saveResult(p.id, jpeg, used, { maxDR })
+      if (!saved || disposed) return false // photo deleted, or the screen was closed
+      photo = saved
       if (resultUrl) URL.revokeObjectURL(resultUrl)
       resultUrl = URL.createObjectURL(new Blob([jpeg as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' }))
       rendered = used
-      // Same correction for the tiles, unless the user changed settings meanwhile
+      // Show the real settings in the tiles, unless they were changed meanwhile
       if (recipesEqual(recipe, snapshot)) recipe = { ...used }
       lastRenderSecs = secs
       showOriginal = false
       showImage()
       drawTiles()
+      return true
     } catch (err) {
       if (!(err instanceof CancelledError)) {
         log(`Render failed: ${err}`, 'error')
-        toast(t('ed.renderFailed'), 'error')
+        if (!disposed) toast(t(isStorageFullError(err) ? 'ed.storageFull' : 'ed.renderFailed'), 'error')
       }
+      return false
     } finally {
       rendering = false
       overlay.hidden = true
       updateStatus()
-      if (renderAgain && !disposed) { renderAgain = false; void render() }
     }
   }
   let lastRenderSecs = ''
+
+  /** Finish everything that is still waiting to be developed. True = the picture is up to date. */
+  async function developPending(): Promise<boolean> {
+    debouncedRender.cancel() // don't wait for the pause, start now
+    while (!disposed && isDirty()) {
+      if (!canRender() || !(await render())) return false
+    }
+    return !disposed
+  }
+
+  // ======================================================================
+  // Draft: remember settings that aren't developed yet
+  // ======================================================================
+
+  /** After every change to `recipe`: update tiles, develop soon, remember it. */
+  function recipeChanged() {
+    drawTiles()
+    scheduleRender()
+    debouncedDraft()
+  }
+  const storeDraft = () => { if (photo) void saveDraft(photo.id, recipe) }
+  const debouncedDraft = debounce(storeDraft, 300)
+
+  // Switching to another app: Android may close ours any time → save right now.
+  const onHide = () => { if (document.visibilityState === 'hidden') { debouncedDraft.cancel(); storeDraft() } }
+  document.addEventListener('visibilitychange', onHide)
 
   // ======================================================================
   // Image display
@@ -229,7 +281,7 @@ export const editorView: View = (root, [photoId]) => {
     let text: string
     if (photo.rafDeleted) text = t('ed.st.rawDeleted')
     else if (rendering) text = t('ed.st.rendering')
-    else if (!cameraService.isReady && isDirty()) text = t('ed.st.needCamera')
+    else if (!cameraService.isReady && isDirty()) text = t(recipesEqual(recipe, rendered ?? photo.asShot) ? 'ed.st.needCamera' : 'ed.st.draft')
     else if (isDirty()) text = t('ed.st.pending')
     else text = lastRenderSecs ? t('ed.st.renderedIn', { s: lastRenderSecs }) : t('ed.st.upToDate')
     statusLine.textContent = text
@@ -267,8 +319,7 @@ export const editorView: View = (root, [photoId]) => {
     // Choosing grain size while grain is off → switch grain on (weak).
     if (key === 'grainSize' && next.grain === 'off') next.grain = 'weak'
     recipe = next
-    drawTiles()
-    scheduleRender()
+    recipeChanged()
   }
 
   function pushHistory(r: Recipe) {
@@ -280,16 +331,14 @@ export const editorView: View = (root, [photoId]) => {
     const prev = undoStack.pop()
     if (!prev) return
     recipe = prev
-    drawTiles()
-    scheduleRender()
+    recipeChanged()
   })
 
   resetBtn.addEventListener('click', () => {
     if (!photo) return
     pushHistory(recipe)
     recipe = { ...photo.asShot }
-    drawTiles()
-    scheduleRender()
+    recipeChanged()
   })
 
   // "Save recipe": name it → stored in the Recipes tab, with this photo's
@@ -311,12 +360,10 @@ export const editorView: View = (root, [photoId]) => {
     const choice = await pickRecipe()
     if (!choice) return
     pushHistory(recipe)
-    recipe = { ...(choice.kind === 'asShot' ? photo.asShot : choice.recipe) }
-    drawTiles()
-    scheduleRender()
+    recipe = choice.kind === 'asShot' ? { ...photo.asShot } : clampDR(recipeForPhoto(choice.recipe, recipe), photo.maxDR)
+    recipeChanged()
   })
 
-  /** Open the bottom sheet for one setting. */
   /** Options of a field, minus those this particular photo can't use. */
   function optionsFor(f: FieldDef) {
     const opts = f.options()
@@ -324,95 +371,104 @@ export const editorView: View = (root, [photoId]) => {
     return opts.filter(o => typeof o.value !== 'number' || o.value <= photo!.maxDR!)
   }
 
+  /** Open the bottom sheet for one setting. */
   function openPicker(f: FieldDef) {
     let firstChange = true
     const change = (value: unknown) => {
       if (recipe[f.key] === value) return
       if (firstChange) { pushHistory(recipe); firstChange = false } // one undo step per sheet
       apply(f.key, value)
-      redraw()
+      syncNote()
     }
     const sheet: Sheet = openSheet(t(f.label))
-    const redraw = () => {
-      const parts = f.numeric ? numericBody() : listBody()
-      sheet.body.replaceChildren(...(parts.filter(Boolean) as Node[]))
-    }
 
-    const lockNote = () => {
+    // "Why can't I change this?" note — hidden while it doesn't apply
+    const note = h('p', { class: 'sheet-note' })
+    const syncNote = () => {
       const reason = f.lockedBy?.(recipe)
-      return reason ? h('p', { class: 'sheet-note' }, t(reason)) : null
+      note.hidden = !reason
+      note.textContent = reason ? t(reason) : ''
     }
+    syncNote()
 
-    // Long lists (film simulations, white balance): one big row per value.
-    const listBody = () => [
-      lockNote(),
-      h('div', { class: 'opt-list' }, ...optionsFor(f).map(o =>
+    if (!f.numeric) {
+      // Long lists (film simulations, white balance): one big row per value.
+      sheet.body.append(note, h('div', { class: 'opt-list' }, ...optionsFor(f).map(o =>
         h('button', {
           class: `opt${o.value === recipe[f.key] ? ' on' : ''}`,
           onclick: () => { change(o.value); sheet.close() },
         }, h('span', null, o.label), o.value === photo!.asShot[f.key] ? h('span', { class: 'label' }, t('ed.asShot')) : null),
-      )),
-    ]
+      )))
+      return
+    }
 
     // Numbers: big value, − / + buttons and a slider. Stays open for fine-tuning.
-    const numericBody = () => {
-      const opts = optionsFor(f)
-      const idx = Math.max(0, opts.findIndex(o => o.value === recipe[f.key]))
-      const slider = h('input', { type: 'range', min: 0, max: opts.length - 1, step: 1, value: idx, class: 'slider', 'aria-label': t(f.label) }) as HTMLInputElement
-      slider.addEventListener('input', () => change(opts[Number(slider.value)].value))
-      return [
-        lockNote(),
-        h('div', { class: 'stepper' },
-          h('button', { class: 'icon-btn big', 'aria-label': '−', html: icons.minus, disabled: idx === 0, onclick: () => change(opts[idx - 1].value) }),
-          h('div', { class: 'stepper-value' }, opts[idx]?.label ?? '?'),
-          h('button', { class: 'icon-btn big', 'aria-label': '+', html: icons.plus, disabled: idx === opts.length - 1, onclick: () => change(opts[idx + 1].value) }),
-        ),
-        slider,
-        h('div', { class: 'row between' },
-          h('button', { class: 'btn ghost small', onclick: () => change(photo!.asShot[f.key]) }, t('ed.asShot')),
-          h('button', { class: 'btn small', onclick: () => sheet.close() }, t('ed.done')),
-        ),
-      ]
-    }
-    redraw()
+    const control = numberControl({ label: t(f.label), options: optionsFor(f), get: () => recipe[f.key], set: change })
+    sheet.body.append(note, ...control.els,
+      h('div', { class: 'row between' },
+        h('button', { class: 'btn ghost small', onclick: () => { change(photo!.asShot[f.key]); control.sync() } }, t('ed.asShot')),
+        h('button', { class: 'btn small', onclick: () => sheet.close() }, t('ed.done')),
+      ),
+    )
   }
 
   // ======================================================================
   // Save / share
   // ======================================================================
 
-  function exportName(): string {
-    return (photo?.fileName ?? 'photo').replace(/\.raf$/i, '') + '_FilmLab.jpg'
-  }
-
+  /**
+   * The finished picture as a file. If your last changes aren't developed yet,
+   * we wait for the camera first — so you always get what the tiles show.
+   * If the camera can't do it right now, ask instead of quietly taking the
+   * older version.
+   */
   async function resultAsFile(): Promise<File | null> {
     if (!photo) return null
-    if (isDirty()) toast(t('ed.notRenderedYet'))
+    if (isDirty() && !(await developPending())) {
+      if (disposed) return null
+      const useOld = await confirmSheet(t('ed.oldTitle'), t('ed.oldText'), t('ed.oldOk'), t('common.cancel'))
+      if (!useOld) return null
+    }
     const f = await outputFile(photo)
-    return f ? new File([f], exportName(), { type: 'image/jpeg' }) : null
+    return f ? new File([f], exportName(photo), { type: 'image/jpeg' }) : null
   }
 
-  shareBtn.addEventListener('click', async () => {
-    const file = await resultAsFile()
-    if (!file) return
+  /** Run a save/share action once, even if the button is tapped several times while waiting. */
+  let exporting = false
+  async function exportOnce(action: (file: File) => Promise<void>) {
+    if (exporting) return
+    exporting = true
+    try {
+      const file = await resultAsFile()
+      if (file) await action(file)
+    } finally {
+      exporting = false
+    }
+  }
+
+  shareBtn.addEventListener('click', () => void exportOnce(async file => {
     // Web Share API: opens Android's share sheet (Google Photos, Gallery, …)
     if (navigator.canShare?.({ files: [file] })) {
       try {
-        await navigator.share({ files: [file], title: exportName() })
+        await navigator.share({ files: [file], title: file.name })
         if (photo) await markExported([photo.id])
         return
       } catch (err) {
-        if ((err as DOMException).name === 'AbortError') return
+        const name = (err as DOMException).name
+        if (name === 'AbortError') return
+        // Chrome only allows sharing shortly after a tap. If developing took
+        // longer than that, the picture is ready now → one more tap is enough.
+        if (name === 'NotAllowedError') { toast(t('ed.shareReady')); return }
         log(`Share failed: ${err}`, 'warn')
       }
     }
     toast(t('ed.shareUnavailable'))
-  })
+  }))
 
-  downloadBtn.addEventListener('click', async () => {
-    const file = await resultAsFile()
-    if (file) { download(file); if (photo) await markExported([photo.id]) }
-  })
+  downloadBtn.addEventListener('click', () => void exportOnce(async file => {
+    download(file)
+    if (photo) await markExported([photo.id])
+  }))
 
   function download(file: File) {
     const url = URL.createObjectURL(file)
@@ -431,6 +487,9 @@ export const editorView: View = (root, [photoId]) => {
   return () => {
     disposed = true
     debouncedRender.cancel()
+    debouncedDraft.cancel()
+    storeDraft()
+    document.removeEventListener('visibilitychange', onHide)
     offCam()
     pill.dispose()
     zoom.destroy()

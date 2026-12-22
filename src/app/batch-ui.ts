@@ -5,6 +5,7 @@
 
 import { h, openSheet, toast } from '../ui/dom.ts'
 import { t } from '../i18n/index.ts'
+import { keepAwake } from '../ui/wake-lock.ts'
 import { cameraService } from '../camera/camera-service.ts'
 import { applyRecipeBatch } from '../library/batch.ts'
 import { getPhoto, type Photo } from '../library/photos.ts'
@@ -24,15 +25,17 @@ export async function runBatch(ids: string[], recipeFor: (p: Photo) => Recipe): 
     h('div', { class: 'row end' }, h('button', { class: 'btn ghost', onclick: () => sheet.close() }, t('common.cancel'))))
 
   let ok = 0, notDone = 0
-  for (let i = 0; i < ids.length && !cancelled; i++) {
-    const p = await getPhoto(ids[i])
-    if (!p) continue
-    text.textContent = t('lib.batchProgress', { done: i + 1, total: ids.length, name: p.fileName })
-    fill.style.width = `${(i / ids.length) * 100}%`
-    const r = await applyRecipeBatch([p.id], recipeFor(p), () => {}, () => cancelled)
-    ok += r.ok
-    notDone += r.failed + r.skipped
-  }
+  await keepAwake(async () => {
+    for (let i = 0; i < ids.length && !cancelled; i++) {
+      const p = await getPhoto(ids[i])
+      if (!p) continue
+      text.textContent = t('lib.batchProgress', { done: i + 1, total: ids.length, name: p.fileName })
+      fill.style.width = `${(i / ids.length) * 100}%`
+      const r = await applyRecipeBatch([p.id], recipeFor(p), () => {}, () => cancelled)
+      ok += r.ok
+      notDone += r.failed + r.skipped
+    }
+  })
   if (!cancelled) sheet.close()
   toast(t('lib.batchDone', { ok, failed: notDone }), notDone ? 'error' : 'info')
   return ok

@@ -15,7 +15,7 @@ import { t, type Dict } from '../i18n/index.ts'
 import { header, importButton } from '../app/components.ts'
 import {
   listPhotos, onPhotosChanged, thumbUrl, deletePhotos, outputFile, exportName, markExported,
-  libraryUsage, deleteOriginals, isEdited, type Photo,
+  libraryUsage, deleteOriginals, isEdited, currentRecipe, type Photo,
 } from '../library/photos.ts'
 import { listAlbums, onAlbumsChanged, createAlbum, renameAlbum, deleteAlbum, addToAlbum, removeFromAlbum, type Album } from '../library/albums.ts'
 import {
@@ -25,10 +25,10 @@ import {
 import { createVirtualGrid } from '../ui/virtual-grid.ts'
 import { openViewer } from './viewer.ts'
 import { navigate, type View } from '../app/shell.ts'
-import { filmSimName } from '../recipes/recipe.ts'
+import { filmSimName, recipeForPhoto } from '../recipes/recipe.ts'
 import { pickRecipe } from '../app/recipe-picker.ts'
 import { runBatch } from '../app/batch-ui.ts'
-import { saveFiles, saveManySheet, shareFiles } from '../library/export.ts'
+import { confirmDrafts, saveFiles, saveManySheet, shareFiles } from '../library/export.ts'
 import { cameraService } from '../camera/camera-service.ts'
 import { storageEstimate } from '../storage/opfs.ts'
 import { pushBack } from '../ui/back-stack.ts'
@@ -89,9 +89,10 @@ export const libraryView: View = root => {
     const img = h('img', { alt: p.fileName, decoding: 'async', draggable: 'false' })
     void thumbUrl(p).then(url => { if (url) img.src = url })
     const isSel = selected.has(p.id)
-    const el = h('button', { class: `cell${isSel ? ' selected' : ''}`, 'aria-label': p.fileName, 'aria-pressed': selecting ? String(isSel) : undefined },
+    const el = h('button', { class: `cell${isSel ? ' selected' : ''}`, 'data-id': p.id, 'aria-label': p.fileName, 'aria-pressed': selecting ? String(isSel) : undefined },
       img,
-      isEdited(p) ? h('span', { class: 'cell-badge label' }, filmSimName(currentFilmSim(p))) : null,
+      p.draft ? h('span', { class: 'cell-badge label' }, t('lib.draft'))
+        : isEdited(p) ? h('span', { class: 'cell-badge label' }, filmSimName(currentFilmSim(p))) : null,
       p.favorite ? h('span', { class: 'cell-heart', html: icons.heartFilled }) : null,
       selecting ? h('span', { class: 'cell-check', html: isSel ? icons.check : '' }) : null,
     )
@@ -126,6 +127,26 @@ export const libraryView: View = root => {
   // Selection mode
   // ======================================================================
 
+  /**
+   * Update the check marks on the cells that are on screen. Only the marks —
+   * the images stay untouched, so nothing flickers.
+   */
+  function showSelection() {
+    for (const el of grid.el.querySelectorAll<HTMLElement>('.cell')) {
+      const on = selected.has(el.dataset.id!)
+      el.classList.toggle('selected', on)
+      let check = el.querySelector('.cell-check')
+      if (!selecting) {
+        el.removeAttribute('aria-pressed')
+        check?.remove()
+        continue
+      }
+      el.setAttribute('aria-pressed', String(on))
+      if (!check) { check = h('span', { class: 'cell-check' }); el.append(check) }
+      if (on !== check.childElementCount > 0) check.innerHTML = on ? icons.check : ''
+    }
+  }
+
   let releaseBack: (() => Promise<void>) | null = null
   function startSelecting() {
     selecting = true
@@ -137,12 +158,12 @@ export const libraryView: View = root => {
     selected.clear()
     if (!fromBack) void releaseBack?.()
     releaseBack = null
-    grid.refresh()
+    showSelection()
     drawSelBar()
   }
   function toggle(id: string) {
     if (selected.has(id)) selected.delete(id); else selected.add(id)
-    grid.refresh()
+    showSelection()
     drawSelBar()
   }
 
@@ -159,7 +180,7 @@ export const libraryView: View = root => {
         h('span', { class: 'selbar-count' }, t('lib.selected', { n })),
         h('button', { class: 'btn ghost small', onclick: () => {
           if (selected.size === shown.length) selected.clear(); else shown.forEach(p => selected.add(p.id))
-          grid.refresh(); drawSelBar()
+          showSelection(); drawSelBar()
         } }, selected.size === shown.length ? t('lib.selectNone') : t('lib.selectAll')),
       ),
       h('div', { class: 'selbar-actions' },
@@ -182,6 +203,7 @@ export const libraryView: View = root => {
   }
 
   async function exportSelected(mode: 'save' | 'share') {
+    if (!(await confirmDrafts(all.filter(p => selected.has(p.id))))) return
     const files: File[] = []
     const ids: string[] = []
     for (const id of selected) {
@@ -205,7 +227,7 @@ export const libraryView: View = root => {
     const choice = await pickRecipe()
     if (!choice) return
     // "As shot" = each photo's own original settings, so it is resolved per photo.
-    const done = await runBatch(ids, p => (choice.kind === 'asShot' ? p.asShot : choice.recipe))
+    const done = await runBatch(ids, p => (choice.kind === 'asShot' ? p.asShot : recipeForPhoto(choice.recipe, currentRecipe(p))))
     if (done === null) return
     await refresh()
     stopSelecting()

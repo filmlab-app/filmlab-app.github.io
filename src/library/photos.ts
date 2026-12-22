@@ -10,11 +10,12 @@
  *    record in IndexedDB
  */
 
-import { dbDelete, dbGet, dbGetAll, dbPut } from '../storage/db.ts'
-import { deleteFile, readFile, requestPersistence, writeFile } from '../storage/opfs.ts'
+import { dbDelete, dbGet, dbGetAll, dbPut, dbUpdate } from '../storage/db.ts'
+import { deleteFile, isStorageFullError, readFile, requestPersistence, storageEstimate, writeFile } from '../storage/opfs.ts'
 import { parseJpegExif, type ExifData } from '../raw/raf.ts'
-import { recipeFromExif, recipesEqual, type Recipe } from '../recipes/recipe.ts'
+import { clampDR, recipeFromExif, recipesEqual, type Recipe } from '../recipes/recipe.ts'
 import { log } from '../ui/debug-log.ts'
+import { keepAwake } from '../ui/wake-lock.ts'
 
 export interface Photo {
   id: string
@@ -29,8 +30,13 @@ export interface Photo {
   previewLength: number
   /** Settings the photo was shot with (from EXIF) */
   asShot: Recipe
-  /** Current edited settings, or null if never edited */
+  /** Settings the stored camera render was made with, or null if never rendered */
   recipe: Recipe | null
+  /**
+   * Settings you changed in the editor that the camera has NOT developed yet
+   * (e.g. because it wasn't connected). Kept so nothing gets lost.
+   */
+  draft?: Recipe | null
   /** Size of the camera-rendered JPEG (results/<id>.jpg), or null */
   resultSize: number | null
   editedAt: number | null
@@ -156,10 +162,8 @@ async function resultThumb(p: Photo): Promise<File | null> {
     if (!res) return null
     const thumb = await makeThumbnail(res, 480, fresh.crop)
     await writeFile(resultThumbPath(p.id), thumb.blob)
-    // Save silently (no notify → no re-render loop of the grid).
-    // Re-read first: another queued job may have updated the record meanwhile.
-    const latest = (await getPhoto(p.id)) ?? fresh
-    await dbPut('photos', { ...latest, thumbKey: outputKey(fresh) })
+    // Save silently (no notify → no re-render loop of the grid)
+    await dbUpdate<Photo>('photos', p.id, latest => ({ ...latest, thumbKey: outputKey(fresh) }))
     return readFile(resultThumbPath(p.id))
   })
   thumbQueue = job.catch(() => null)
@@ -194,8 +198,7 @@ export async function outputFile(p: Photo): Promise<File | null> {
     canvas.getContext('2d')!.drawImage(bmp, sx, sy, sw, sh, 0, 0, sw, sh)
     bmp.close()
     await writeFile(croppedPath(p.id), await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.95 }))
-    const latest = (await getPhoto(p.id)) ?? fresh
-    await dbPut('photos', { ...latest, croppedKey: outputKey(fresh) })
+    await dbUpdate<Photo>('photos', p.id, latest => ({ ...latest, croppedKey: outputKey(fresh) }))
     return readFile(croppedPath(p.id))
   })
   thumbQueue = job.catch(() => null)
@@ -204,12 +207,27 @@ export async function outputFile(p: Photo): Promise<File | null> {
 
 /** Set or remove (null) the crop of a photo. */
 export async function setCrop(id: string, crop: Crop | null): Promise<Photo | undefined> {
-  const p = await getPhoto(id)
-  if (!p) return undefined
-  const updated: Photo = { ...p, crop }
-  await dbPut('photos', updated)
-  notify()
-  return updated
+  return changePhoto(id, p => ({ ...p, crop }))
+}
+
+/** The settings to continue editing with: unfinished changes, else the last render's, else as shot. */
+export function currentRecipe(p: Photo): Recipe {
+  return p.draft ?? p.recipe ?? p.asShot
+}
+
+/**
+ * Remember settings that aren't developed yet. If they are the same as what
+ * the picture already shows, there is nothing to remember → no draft.
+ */
+export async function saveDraft(id: string, recipe: Recipe): Promise<void> {
+  let changed = false
+  await dbUpdate<Photo>('photos', id, p => {
+    const same = p.rafDeleted || recipesEqual(clampDR(recipe, p.maxDR), p.recipe ?? p.asShot)
+    const draft = same ? null : { ...recipe }
+    changed = !!draft !== !!p.draft
+    return { ...p, draft }
+  })
+  if (changed) notify() // the library shows a "Draft" badge
 }
 
 /** The embedded preview JPEG (the "original" look straight from the camera). */
@@ -270,13 +288,16 @@ export async function makeThumbnail(jpeg: Blob, size = 480, crop?: Crop | null):
   return { blob: await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.82 }), w, h }
 }
 
-export type ImportResult = { ok: true; photo: Photo; duplicate: boolean } | { ok: false; fileName: string; error: string }
+/** Why an import failed: not a RAF, no space left, or something else (see debug log) */
+export type ImportError = 'not-raf' | 'full' | 'other'
+export type ImportResult = { ok: true; photo: Photo; duplicate: boolean } | { ok: false; fileName: string; error: ImportError; detail?: string }
 
 /**
  * Import one .RAF file. Reads only the small parts it needs (header + preview)
  * into memory; the big file is streamed straight into OPFS.
  */
 export async function importRaf(file: File): Promise<ImportResult> {
+  const id = newId()
   try {
     // 1. Header: magic text + where the embedded JPEG is (see raf.ts)
     const head = new DataView(await file.slice(0, 100).arrayBuffer())
@@ -290,6 +311,10 @@ export async function importRaf(file: File): Promise<ImportResult> {
     const existing = (await dbGetAll<Photo>('photos')).find(p => p.fileName === file.name && p.fileSize === file.size)
     if (existing) return { ok: true, photo: existing, duplicate: true }
 
+    // Enough space? (Better to know now than after copying 50 MB.)
+    const { usage, quota } = await storageEstimate()
+    if (quota && quota - usage < file.size) return { ok: false, fileName: file.name, error: 'full' }
+
     // 2. EXIF from the embedded preview → date + as-shot settings
     const preview = file.slice(previewOffset, previewOffset + previewLength, 'image/jpeg')
     let exif: ExifData = { fuji: new Map() }
@@ -299,7 +324,6 @@ export async function importRaf(file: File): Promise<ImportResult> {
     const thumb = await makeThumbnail(preview)
 
     // 4. Store files, then the record (record last = no half-imported photos)
-    const id = newId()
     await writeFile(rawPath(id), file.stream())
     await writeFile(thumbPath(id), thumb.blob)
 
@@ -314,7 +338,10 @@ export async function importRaf(file: File): Promise<ImportResult> {
     await dbPut('photos', photo)
     return { ok: true, photo, duplicate: false }
   } catch (err) {
-    return { ok: false, fileName: file.name, error: String(err) }
+    // Remove what was already written — otherwise it would use up space forever.
+    await deleteFile(rawPath(id))
+    await deleteFile(thumbPath(id))
+    return { ok: false, fileName: file.name, error: isStorageFullError(err) ? 'full' : 'other', detail: String(err) }
   }
 }
 
@@ -322,37 +349,51 @@ export async function importRaf(file: File): Promise<ImportResult> {
 export async function importFiles(files: File[], onProgress?: (done: number, total: number) => void): Promise<ImportResult[]> {
   void requestPersistence() // ask once that our data is never auto-deleted
   const results: ImportResult[] = []
-  for (let i = 0; i < files.length; i++) {
-    const r = await importRaf(files[i])
-    results.push(r)
-    if (r.ok) log(`Imported ${files[i].name}${r.duplicate ? ' (already in library)' : ''}`)
-    else log(`Import failed: ${files[i].name}: ${r.error}`, 'warn')
-    onProgress?.(i + 1, files.length)
-  }
+  await keepAwake(async () => {
+    for (let i = 0; i < files.length; i++) {
+      const r = await importRaf(files[i])
+      results.push(r)
+      if (r.ok) log(`Imported ${files[i].name}${r.duplicate ? ' (already in library)' : ''}`)
+      else log(`Import failed: ${files[i].name}: ${r.error} ${r.detail ?? ''}`, 'warn')
+      onProgress?.(i + 1, files.length)
+    }
+  })
   notify()
   return results
 }
 
-export async function updatePhoto(p: Photo): Promise<void> {
-  await dbPut('photos', p)
-  notify()
+/** Change some fields of one photo. Returns the new record (undefined = photo is gone). */
+export async function changePhoto(id: string, change: (p: Photo) => Photo): Promise<Photo | undefined> {
+  const updated = await dbUpdate<Photo>('photos', id, change)
+  if (updated) notify()
+  return updated
 }
 
 /** Change some fields of several photos at once (e.g. add to album). */
 export async function updatePhotos(ids: string[], change: (p: Photo) => Photo): Promise<void> {
-  for (const id of ids) {
-    const p = await getPhoto(id)
-    if (p) await dbPut('photos', change(p))
-  }
+  for (const id of ids) await dbUpdate<Photo>('photos', id, change)
   notify()
 }
 
-/** Store a new camera-rendered JPEG for a photo together with its recipe. */
-export async function saveResult(p: Photo, jpeg: Uint8Array, recipe: Recipe, quiet = false): Promise<Photo> {
-  await writeFile(resultPath(p.id), jpeg as Uint8Array<ArrayBuffer>)
-  const updated: Photo = { ...p, recipe: { ...recipe }, resultSize: jpeg.length, editedAt: Date.now() }
-  await dbPut('photos', updated)
-  if (!quiet) notify()
+/**
+ * Store a new camera-rendered JPEG for a photo together with its recipe.
+ * A draft with exactly these settings is now "done" and removed. A different
+ * draft (you kept changing things while the camera worked) stays — unless
+ * `dropDraft` is set (batch: the new recipe replaces everything).
+ * Returns undefined if the photo was deleted in the meantime.
+ */
+export async function saveResult(
+  id: string, jpeg: Uint8Array, recipe: Recipe,
+  opts: { maxDR?: number | null; quiet?: boolean; dropDraft?: boolean } = {},
+): Promise<Photo | undefined> {
+  await writeFile(resultPath(id), jpeg as Uint8Array<ArrayBuffer>)
+  const updated = await dbUpdate<Photo>('photos', id, p => {
+    const maxDR = opts.maxDR ?? p.maxDR
+    const done = opts.dropDraft || !p.draft || recipesEqual(clampDR(p.draft, maxDR), recipe)
+    return { ...p, maxDR, recipe: { ...recipe }, draft: done ? null : p.draft, resultSize: jpeg.length, editedAt: Date.now() }
+  })
+  if (!updated) { await deleteFile(resultPath(id)); return undefined }
+  if (!opts.quiet) notify()
   return updated
 }
 
@@ -373,7 +414,8 @@ export async function deleteOriginal(id: string): Promise<number> {
   const pv = await previewBlob(p)
   if (pv) await writeFile(keptPreviewPath(id), pv)
   await deleteFile(rawPath(id))
-  await dbPut('photos', { ...p, rafDeleted: true })
+  // Without the RAF an undeveloped draft can never be developed → drop it
+  await dbUpdate<Photo>('photos', id, x => ({ ...x, rafDeleted: true, draft: null }))
   return p.fileSize
 }
 
@@ -409,7 +451,8 @@ export async function libraryUsage(): Promise<{ raw: number; results: number; ra
   for (const p of all) {
     if (!p.rafDeleted) { raw += p.fileSize; rawCount++ }
     if (p.resultSize) { results += p.resultSize; resultCount++ }
-    if (!p.rafDeleted && p.exportedAt) { exportedRaw += p.fileSize; exportedRawIds.push(p.id) }
+    // Photos with an unfinished draft still need their RAF
+    if (!p.rafDeleted && p.exportedAt && !p.draft) { exportedRaw += p.fileSize; exportedRawIds.push(p.id) }
   }
   return { raw, results, rawCount, resultCount, exportedRaw, exportedRawIds }
 }

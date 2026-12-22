@@ -387,6 +387,17 @@ export function toConversionParams(r: Recipe, asShot?: Recipe): ConversionParams
   return p
 }
 
+/**
+ * The settings to use when a recipe is applied to a photo.
+ *
+ * Exposure belongs to the PHOTO (how bright was it shot?), not to the look.
+ * So the photo keeps the exposure it has now — unless the recipe brings its
+ * own (you saved it with e.g. +2/3 EV on purpose).
+ */
+export function recipeForPhoto(recipe: Recipe, current: Recipe): Recipe {
+  return { ...recipe, exposure: recipe.exposure !== 0 ? recipe.exposure : current.exposure }
+}
+
 /** Lower a recipe's dynamic range to what the RAW allows (maxDR), if known. */
 export function clampDR(r: Recipe, maxDR: number | undefined): Recipe {
   if (!maxDR || typeof r.dynamicRange !== 'number' || r.dynamicRange <= maxDR) return r

@@ -2,7 +2,8 @@
 import type { en } from './en.ts'
 
 export const de: Record<keyof typeof en, string> = {
-  'app.updated': 'FilmLab wurde aktualisiert – öffne die App neu, um die neue Version zu nutzen.',
+  'app.updated': 'Neue Version von FilmLab ist bereit.',
+  'app.reload': 'Neu laden',
 
   'nav.home': 'Start',
   'nav.library': 'Mediathek',
@@ -19,7 +20,9 @@ export const de: Record<keyof typeof en, string> = {
   'import.button': 'RAF importieren',
   'import.progress': 'Importiere {done}/{total}…',
   'import.done': '{n} Foto(s) importiert',
-  'import.failed': '{n} Datei(en) konnten nicht importiert werden (keine RAF?)',
+  'import.failed': '{n} Datei(en) übersprungen: keine RAF-Dateien.',
+  'import.full': '{n} Datei(en) nicht importiert: Der Speicher ist voll. Unten in der Mediathek kannst du Platz schaffen.',
+  'import.other': '{n} Datei(en) konnten nicht gelesen werden – siehe Kamera › Debug-Log.',
 
   'lib.empty': 'Noch keine Fotos. Importiere RAF-Dateien vom Handy oder von der SD-Karte.',
   'lib.count': '{n} Fotos',
@@ -71,7 +74,11 @@ export const de: Record<keyof typeof en, string> = {
   'ed.done': 'Fertig',
   'ed.notFound': 'Foto nicht gefunden',
   'ed.renderFailed': 'Die Kamera konnte nicht entwickeln – siehe Kamera › Debug-Log',
-  'ed.notRenderedYet': 'Die letzten Änderungen sind noch nicht entwickelt – die letzte Version wird gespeichert.',
+  'ed.storageFull': 'Speicher voll – das Bild konnte nicht gespeichert werden. Schaffe in der Mediathek Platz.',
+  'ed.oldTitle': 'Noch nicht entwickelt',
+  'ed.oldText': 'Deine letzten Änderungen hat die Kamera noch nicht entwickelt. Verbinde sie und versuche es noch einmal – oder nimm die letzte fertige Version ohne diese Änderungen.',
+  'ed.oldOk': 'Letzte Version nehmen',
+  'ed.shareReady': 'Das Bild ist fertig – tippe noch einmal auf Teilen.',
   'ed.stage.start': 'Vorbereiten…',
   'ed.stage.upload': 'RAF wird zur Kamera gesendet',
   'ed.stage.profile': 'Rezept wird gesendet',
@@ -79,6 +86,7 @@ export const de: Record<keyof typeof en, string> = {
   'ed.stage.download': 'JPEG wird empfangen',
   'ed.st.rendering': 'Entwickle in der Kamera…',
   'ed.st.needCamera': 'Kamera verbinden, um zu entwickeln',
+  'ed.st.draft': 'Entwurf gespeichert – zum Entwickeln Kamera verbinden',
   'ed.st.pending': 'Änderungen ausstehend…',
   'ed.st.renderedIn': 'Entwickelt in {s} s',
   'ed.st.upToDate': 'Aktuell',
@@ -165,6 +173,7 @@ export const de: Record<keyof typeof en, string> = {
   'lib.deleteTitle': 'Fotos löschen?',
   'lib.deleteText': '{n} Foto(s) werden aus FilmLab entfernt, samt RAW und Entwicklung. Bereits in der Galerie gesicherte Dateien bleiben erhalten.',
   'lib.deleted': '{n} Foto(s) gelöscht',
+  'lib.draft': 'Entwurf',
   'lib.exportSkipped': '{n} Foto(s) übersprungen – noch nicht von der Kamera entwickelt',
   'lib.needCamera': 'Verbinde zuerst die Kamera – sie entwickelt die Fotos.',
   'lib.batchTitle': 'Rezept wird angewendet',
@@ -292,6 +301,7 @@ export const de: Record<keyof typeof en, string> = {
   'crop.reset': "Zurücksetzen",
   'export.manyTitle': "{n} Fotos sichern",
   'export.manyNote': "Chrome erlaubt nur einen Download pro Tippen. Tippe für jedes Foto einmal auf den Button – sie landen im Ordner „Download“ und erscheinen in der Galerie.",
+  'export.draftText': '{n} Foto(s) haben Änderungen, die die Kamera noch nicht entwickelt hat. Öffne sie mit verbundener Kamera im Editor – oder nimm die letzte fertige Version ohne diese Änderungen.',
   'export.next': "Nächstes sichern ({k} von {n})",
   'export.save': "Sichern",
   'export.saved': "Gesichert",

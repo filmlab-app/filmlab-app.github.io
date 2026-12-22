@@ -15,7 +15,8 @@ export function registerServiceWorker(): void {
   const hadController = !!navigator.serviceWorker.controller
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     // A new version took over. Only announce it if there was an old one.
-    if (hadController) toast(t('app.updated'), 'info', 8000)
+    // The new version is used from the next start on — or right now if you like.
+    if (hadController) toast(t('app.updated'), 'info', 15_000, { label: t('app.reload'), run: () => location.reload() })
   })
 
   window.addEventListener('load', () => {

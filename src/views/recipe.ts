@@ -8,17 +8,18 @@ import { h, toast, openSheet, confirmSheet, promptSheet, debounce } from '../ui/
 import { icons } from '../ui/icons.ts'
 import { t, getLang } from '../i18n/index.ts'
 import { navigate, type View } from '../app/shell.ts'
-import { DEFAULT_RECIPE, summarize, recipesEqual, type Recipe } from '../recipes/recipe.ts'
+import { DEFAULT_RECIPE, summarize, recipeForPhoto, recipesEqual, type Recipe } from '../recipes/recipe.ts'
 import {
   getRecipe, createRecipe, updateRecipe, duplicateRecipe, deleteRecipe, recipeThumbUrl, recipesToJson, listRecipes, type SavedRecipe,
 } from '../recipes/store.ts'
 import { CATALOG, catalogEntry, vibeLabel } from '../recipes/catalog.ts'
 import { previewUrl } from '../recipes/previews.ts'
 import { drawRecipeForm } from '../app/recipe-form.ts'
+import type { PickerItem } from '../app/recipe-picker.ts'
 import { runBatch } from '../app/batch-ui.ts'
 import { loadRecipeOntoCamera } from './slots.ts'
 import { renderRecipeCard } from '../recipes/card.ts'
-import { listPhotos, outputFile, thumbUrl, type Photo } from '../library/photos.ts'
+import { currentRecipe, listPhotos, outputFile, thumbUrl, type Photo } from '../library/photos.ts'
 import { shareOrSave, exportJson } from '../library/export.ts'
 
 /**
@@ -157,7 +158,7 @@ async function applyToPhotos(rec: SavedRecipe) {
   update()
   go.addEventListener('click', async () => {
     sheet.close()
-    await runBatch([...chosen], () => rec.recipe)
+    await runBatch([...chosen], p => recipeForPhoto(rec.recipe, currentRecipe(p)))
   })
   sheet.body.append(grid, h('div', { class: 'row end sticky-foot' }, go))
 }
@@ -191,6 +192,12 @@ async function exportCard(rec: SavedRecipe) {
 }
 
 /** Used by main.ts: saved + bundled recipes as sources for the recipe picker. */
-export async function recipeSources(): Promise<{ name: string; recipe: Recipe }[]> {
-  return [...(await listRecipes()).map(r => ({ name: r.name, recipe: r.recipe })), ...CATALOG.map(c => ({ name: c.name, recipe: c.recipe }))]
+export async function recipeSources(): Promise<PickerItem[]> {
+  return [
+    ...(await listRecipes()).map(r => ({
+      name: r.name, recipe: r.recipe,
+      image: async () => (await previewUrl(r.id)) ?? recipeThumbUrl(r),
+    })),
+    ...CATALOG.map(c => ({ name: c.name, recipe: c.recipe, image: () => previewUrl('b:' + c.key) })),
+  ]
 }

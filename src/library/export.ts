@@ -3,9 +3,19 @@
  * Android's gallery shows) and "share" (Android share sheet).
  */
 
-import { h, toast, openSheet } from '../ui/dom.ts'
+import { confirmSheet, h, toast, openSheet } from '../ui/dom.ts'
 import { t } from '../i18n/index.ts'
 import { log } from '../ui/debug-log.ts'
+import type { Photo } from './photos.ts'
+
+/**
+ * Some photos may have newer changes the camera hasn't developed yet. Their
+ * finished picture is then older than the settings → ask before using it.
+ */
+export async function confirmDrafts(photos: Photo[]): Promise<boolean> {
+  const n = photos.filter(p => p.draft && p.resultSize).length
+  return !n || confirmSheet(t('ed.oldTitle'), t('export.draftText', { n }), t('ed.oldOk'), t('common.cancel'))
+}
 
 /** Download files one after another (Chrome may ask once to allow multiple downloads). */
 export async function saveFiles(files: File[]): Promise<void> {
